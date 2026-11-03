@@ -57,8 +57,10 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
+  const aliveRef = useRef(true);
   useEffect(
     () => () => {
+      aliveRef.current = false;
       stopCamera();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     },
@@ -132,6 +134,10 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
       video.srcObject = stream;
       await video.play();
       const { landmarker, delegate: d } = await loadPose();
+      if (!aliveRef.current || streamRef.current !== stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       setDelegate(d);
 
       analyzer.current = new SetAnalyzer(def, view);
