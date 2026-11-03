@@ -8,6 +8,16 @@ import { displayToKg, kgToDisplay, wLabel, type Units } from "@/lib/units";
 import type { Exercise, ProgramExercise, SetRow } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import FormCoach from "@/components/form/FormCoach";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { exerciseForLibraryName } from "@/lib/form/exercises";
 
 interface Props {
@@ -56,6 +66,8 @@ export default function ExerciseCard(p: Props) {
   const [showNote, setShowNote] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [formBusy, setFormBusy] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const formDef = exerciseForLibraryName(exercise.name);
 
   useEffect(() => {
@@ -226,21 +238,59 @@ export default function ExerciseCard(p: Props) {
         </div>
       )}
       {formDef && formOpen && (
-        <Dialog open onOpenChange={(o) => !o && setFormOpen(false)}>
-          <DialogContent className="max-h-[92vh] overflow-y-auto rounded-3xl">
-            <DialogHeader>
-              <DialogTitle className="text-2xl font-bold uppercase">Form check · {formDef.name}</DialogTitle>
-            </DialogHeader>
-            <FormCoach
-              def={formDef}
-              workoutId={p.workoutId}
-              onUseReps={(n) => {
-                setReps(String(n));
-                setFormOpen(false);
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+        <>
+          <Dialog
+            open
+            onOpenChange={(o) => {
+              if (o) return;
+              // Never close silently while a set is being recorded.
+              if (formBusy) setConfirmClose(true);
+              else setFormOpen(false);
+            }}
+          >
+            <DialogContent
+              className="max-h-[92vh] overflow-y-auto rounded-3xl"
+              onInteractOutside={(e) => formBusy && e.preventDefault()}
+              onEscapeKeyDown={(e) => formBusy && e.preventDefault()}
+            >
+              <DialogHeader>
+                <DialogTitle className="text-2xl font-bold uppercase">Form check · {formDef.name}</DialogTitle>
+              </DialogHeader>
+              <FormCoach
+                def={formDef}
+                workoutId={p.workoutId}
+                onRunningChange={setFormBusy}
+                onUseReps={(n) => {
+                  setReps(String(n));
+                  setFormOpen(false);
+                }}
+              />
+            </DialogContent>
+          </Dialog>
+          <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+            <AlertDialogContent className="rounded-3xl">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Discard this set?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  A set is being recorded. Leaving now stops the camera and throws away the reps and technique report for this set.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel className="rounded-xl">Keep recording</AlertDialogCancel>
+                <AlertDialogAction
+                  className="rounded-xl"
+                  onClick={() => {
+                    setConfirmClose(false);
+                    setFormBusy(false);
+                    setFormOpen(false);
+                  }}
+                >
+                  Discard set
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
       )}
     </section>
   );

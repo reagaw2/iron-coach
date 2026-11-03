@@ -111,5 +111,7 @@ export interface SetReport {
   romTrend: { drop: boolean; firstAvg: number; lastAvg: number } | null;
   findings: AggregatedFinding[];
   perRep: { index: number; rom: number; eccSec: number; conSec: number; conf: number; issues: number }[];
+  /** What this camera view cannot tell the user. */
+  viewLimits: string[];
   limits: string;
 }

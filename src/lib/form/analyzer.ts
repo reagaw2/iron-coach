@@ -21,11 +21,20 @@ import type {
   Sample,
   SetReport,
 } from "./types";
+import { viewLimitations } from "./viewLimits";
+
+/** Tracking interruption longer than this ends any rep in progress. */
+export const GAP_MS = 500;
+/** Below this mean confidence no technique conclusion is made. */
+export const CONF_MIN = 0.6;
+/** Inferred (non-measured) suggestions need at least this confidence. */
+export const INFERRED_MIN = 0.75;
 
 const SEV_RANK = { concern: 3, caution: 2, info: 1 } as const;
 const MAX_REP_MS = 15000;
 const ISOMETRIC_DEG_PER_S = 12;
 const MESSAGE_HOLD_MS = 3500;
+const REPOSITION = "Reposition the camera for a better assessment";
 
 /** Joint indexes that must be visible for this exercise and view. */
 function requiredJoints(def: ExerciseDef, view: View, f: Frame): number[] {
@@ -36,13 +45,14 @@ function requiredJoints(def: ExerciseDef, view: View, f: Frame): number[] {
 
 export class SetAnalyzer {
   private startedAt = Date.now();
-  private firstT: number | null = null;
-  private lastT = 0;
+  private lastGoodT: number | null = null;
   private smooth: number | null = null;
   private hist: { t: number; d: number }[] = [];
   private phase: Phase = "idle";
 
   private state: "start" | "out" = "start";
+  /** A rep can only begin after the joint has been seen in the start zone (and again after any interruption). */
+  private armed = false;
   private reached = false;
   private buf: Sample[] = [];
   private lastStart: Sample | null = null;
@@ -50,9 +60,11 @@ export class SetAnalyzer {
 
   private reps: RepData[] = [];
   private partial = 0;
+  private interrupted = 0;
   private message: (Coaching & { until: number }) | null = null;
   private pain = false;
   private confs: number[] = [];
+  private recent: number[] = [];
 
   private dir: 1 | -1;
   constructor(
@@ -66,21 +78,51 @@ export class SetAnalyzer {
     this.pain = true;
   }
 
+  /** Abandons the rep in progress. Nothing recorded before an interruption is ever joined to what follows it. */
+  private interrupt(now: number) {
+    this.state = "start";
+    this.buf = [];
+    this.reached = false;
+    this.gapFrames = 0;
+    this.partial++;
+    this.interrupted++;
+    this.message = {
+      text: "Tracking was interrupted — that rep was not counted. Return to the start position.",
+      tone: "warn",
+      until: now + MESSAGE_HOLD_MS,
+    };
+  }
+
+  private gapCheck(t: number, now: number) {
+    if (this.lastGoodT == null || t - this.lastGoodT <= GAP_MS) return;
+    if (this.state === "out") this.interrupt(now);
+    this.armed = false;
+    this.lastStart = null;
+    this.smooth = null;
+    this.hist = [];
+  }
+
   push(f: Frame | null, now: number): LiveState {
-    if (!f) return this.live(null, [], 0, false, now);
-    if (this.firstT == null) this.firstT = f.t;
-    this.lastT = f.t;
+    if (!f) {
+      this.gapCheck(now, now);
+      if (this.state === "out") this.gapFrames++;
+      return this.live(null, [], 0, false, now);
+    }
 
     const req = requiredJoints(this.def, this.view, f);
     const missing = req.filter((i) => !usable(f, i));
     const frameConf = mean(req.map((i) => vis(f, i)));
     this.confs.push(frameConf);
+    this.recent.push(frameConf);
+    if (this.recent.length > 20) this.recent.shift();
 
     const sig = this.def.signal(f, this.view);
+    this.gapCheck(f.t, now);
     if (missing.length > 0 || sig.value == null) {
       if (this.state === "out") this.gapFrames++;
       return this.live(null, missing, frameConf, false, now);
     }
+    this.lastGoodT = f.t;
 
     this.smooth = this.smooth == null ? sig.value : this.smooth * 0.5 + sig.value * 0.5;
     const raw = this.smooth;
@@ -107,8 +149,9 @@ export class SetAnalyzer {
 
     if (this.state === "start") {
       if (d <= sd) {
+        this.armed = true;
         this.lastStart = sample;
-      } else {
+      } else if (this.armed) {
         this.state = "out";
         this.reached = false;
         this.gapFrames = 0;
@@ -121,9 +164,10 @@ export class SetAnalyzer {
       if (d <= sd) {
         this.state = "start";
         this.lastStart = sample;
-        this.closeRep(dur, now);
+        this.closeRep(now);
       } else if (dur > MAX_REP_MS) {
         this.state = "start";
+        this.armed = false;
         this.partial++;
         this.buf = [];
       }
@@ -132,7 +176,7 @@ export class SetAnalyzer {
     return this.live(raw, missing, frameConf, true, now);
   }
 
-  private closeRep(dur: number, now: number) {
+  private closeRep(now: number) {
     const samples = this.buf;
     this.buf = [];
     if (!this.reached || samples.length < 4) {
@@ -176,11 +220,11 @@ export class SetAnalyzer {
       findings: [],
     };
     rep.findings =
-      conf < 0.6
+      conf < CONF_MIN
         ? [
             {
               id: "inconclusive",
-              message: "Your technique assessment is inconclusive.",
+              message: `${REPOSITION}. Technique conclusions are suppressed for this rep.`,
               severity: "info",
               basis: "observed",
               detail: "Joints were poorly visible or intermittently lost during this rep, so no technique judgement was made.",
@@ -189,8 +233,10 @@ export class SetAnalyzer {
           ]
         : this.def
             .analyze(rep, this.view)
+            // Interpretations (not direct measurements) are only offered when tracking was good.
+            .filter((fd) => fd.basis === "observed" || conf >= INFERRED_MIN)
             .sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity]);
-    void dur;
+    this.gapFrames = 0;
     this.reps.push(rep);
     this.message = this.coach(rep, now);
   }
@@ -198,17 +244,17 @@ export class SetAnalyzer {
   private coach(rep: RepData, now: number): Coaching & { until: number } {
     const until = now + MESSAGE_HOLD_MS;
     const top = rep.findings[0];
-    if (top?.id === "inconclusive") return { text: top.message, tone: "info", until };
+    if (top?.id === "inconclusive")
+      return { text: `${REPOSITION} — technique feedback is paused.`, tone: "warn", until };
 
     if (this.reps.length >= 3) {
       const prev = this.reps.slice(0, -1);
       const best = Math.max(...prev.map((r) => r.rom));
       if (rep.rom < best * 0.8)
-        return { text: "Your range of motion has decreased.", tone: "caution", until };
+        return { text: "Worth checking: your range of motion looks lower than on earlier reps.", tone: "caution", until };
     }
-    if (top && top.severity !== "info") return { text: top.message, tone: "warn", until };
     if (top) return { text: top.message, tone: "caution", until };
-    return { text: `Rep ${rep.index} — no issues flagged.`, tone: "good", until };
+    return { text: `Rep ${rep.index} counted.`, tone: "good", until };
   }
 
   private live(angle: number | null, missing: number[], conf: number, tracking: boolean, now: number): LiveState {
@@ -216,13 +262,13 @@ export class SetAnalyzer {
     if (!tracking) {
       if (missing.length) {
         const names = [...new Set(missing.map((i) => JOINT_NAMES[i]).filter(Boolean))].slice(0, 3).join(", ");
-        message = {
-          text: `Reposition the camera for a better assessment. Can't see: ${names || "your full body"}.`,
-          tone: "warn",
-        };
+        message = { text: `${REPOSITION}. Can't see: ${names || "your full body"}.`, tone: "warn" };
       } else message = { text: "Step into view so the camera can find you.", tone: "info" };
     } else if (this.message && this.message.until > now) message = this.message;
-    else if (conf < 0.6) message = { text: "Tracking is weak — improve lighting or camera position.", tone: "info" };
+    else if (this.recent.length >= 5 && mean(this.recent) < CONF_MIN)
+      message = { text: `Tracking is weak. ${REPOSITION} or improve the lighting — technique feedback is paused.`, tone: "warn" };
+    else if (!this.armed && this.state === "start")
+      message = { text: "Move to the starting position to begin counting.", tone: "info" };
 
     return {
       angle,
@@ -242,21 +288,25 @@ export class SetAnalyzer {
     const roms = reps.map((r) => r.rom);
     const avgRom = mean(roms);
     const cv = roms.length >= 3 && avgRom > 0 ? stdev(roms) / avgRom : null;
+    const level = confLabel(confidence);
+    const lowReps = reps.filter((r) => r.conf < CONF_MIN).length;
+    const inconclusive = reps.length === 0 || level === "low" || lowReps / reps.length > 0.5;
 
     const map = new Map<string, AggregatedFinding>();
-    for (const r of reps)
-      for (const fd of r.findings) {
-        if (fd.id === "inconclusive") continue;
-        const cur = map.get(fd.id);
-        if (cur) {
-          cur.reps.push(r.index);
-          cur.confidence = mean([cur.confidence, fd.confidence]);
-          if (SEV_RANK[fd.severity] > SEV_RANK[cur.severity]) cur.severity = fd.severity;
-        } else map.set(fd.id, { ...fd, reps: [r.index] } as AggregatedFinding);
-      }
+    if (!inconclusive)
+      for (const r of reps)
+        for (const fd of r.findings) {
+          if (fd.id === "inconclusive") continue;
+          const cur = map.get(fd.id);
+          if (cur) {
+            cur.reps.push(r.index);
+            cur.confidence = mean([cur.confidence, fd.confidence]);
+            if (SEV_RANK[fd.severity] > SEV_RANK[cur.severity]) cur.severity = fd.severity;
+          } else map.set(fd.id, { ...fd, reps: [r.index] } as AggregatedFinding);
+        }
 
     let romTrend: SetReport["romTrend"] = null;
-    if (reps.length >= 5) {
+    if (!inconclusive && reps.length >= 5) {
       const first = mean(roms.slice(0, 2));
       const last = mean(roms.slice(-2));
       romTrend = { drop: last < first * 0.85, firstAvg: first, lastAvg: last };
@@ -267,15 +317,27 @@ export class SetAnalyzer {
     if (romTrend?.drop)
       findings.unshift({
         id: "rom-drop",
-        message: "Your range of motion has decreased across the set.",
+        message: "Worth checking: your range of motion appears to have decreased across the set.",
         severity: "info",
         basis: "observed",
         reps: [],
-        detail: `Average range fell from ${Math.round(romTrend.firstAvg)}° (first reps) to ${Math.round(romTrend.lastAvg)}° (last reps), a common sign of fatigue.`,
-        confidence: confidence,
+        detail: `Average range fell from ${Math.round(romTrend.firstAvg)}° (first reps) to ${Math.round(romTrend.lastAvg)}° (last reps). This is often fatigue, but the camera cannot tell why.`,
+        confidence,
+      });
+    if (inconclusive)
+      findings.push({
+        id: "inconclusive",
+        message: `${REPOSITION}. Technique conclusions are suppressed because tracking was not reliable enough.`,
+        severity: "info",
+        basis: "observed",
+        reps: [],
+        detail:
+          reps.length === 0
+            ? "No complete repetitions were detected."
+            : "Joints were poorly visible or intermittently lost, so any technique notes would be unreliable. Rep counts and range are shown as measured but may be off.",
+        confidence,
       });
 
-    const level = confLabel(confidence);
     return {
       exerciseId: this.def.id,
       exerciseName: this.def.name,
@@ -287,7 +349,7 @@ export class SetAnalyzer {
       stoppedForPain: this.pain,
       confidence: Math.round(confidence * 100) / 100,
       confidenceLevel: level,
-      inconclusive: reps.length === 0 || level === "low",
+      inconclusive,
       avgRom: Math.round(avgRom),
       romConsistencyPct: cv == null ? null : Math.max(0, Math.round((1 - cv) * 100)),
       avgEccSec: Math.round(mean(reps.map((r) => r.eccMs)) / 100) / 10,
@@ -303,6 +365,12 @@ export class SetAnalyzer {
         issues: r.findings.filter((f: Finding) => f.id !== "inconclusive").length,
       })),
       limits: this.def.limits,
+      viewLimits: viewLimitations(this.def.id, this.view),
     };
+  }
+
+  /** Number of repetitions abandoned because tracking was lost for more than GAP_MS. */
+  get interruptedCount() {
+    return this.interrupted;
   }
 }

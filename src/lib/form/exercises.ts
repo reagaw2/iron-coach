@@ -17,6 +17,26 @@ const finite = (xs: number[]) => xs.filter((x) => Number.isFinite(x));
 const xs = (rep: RepData, key: string) => finite(rep.samples.map((s) => s.x[key]));
 const sec = (ms: number) => (ms / 1000).toFixed(1);
 
+/** All technique flags are unvalidated heuristics, so they are phrased as suggestions to check, not findings. */
+const SOFT: Record<string, string> = {
+  asymmetry: "Worth checking: your left and right sides may differ (camera angle can cause this).",
+  "fast-eccentric": "Worth checking: a slower, more controlled lowering phase.",
+  "shallow-depth": "Worth checking: range of motion looked limited on this rep.",
+  "forward-lean": "Worth checking: your torso may be leaning forward.",
+  "knee-valgus": "Worth checking: knee tracking — the knees may be drifting inward.",
+  "no-lockout": "Worth checking: arms may not have fully extended at the top.",
+  "hip-sag": "Worth checking: hips may be dropping below the shoulder–ankle line.",
+  "hip-pike": "Worth checking: hips may be raised above the shoulder–ankle line.",
+  "short-flexion": "Worth checking: the curl may not have reached full range at the top.",
+  "no-extension": "Worth checking: the arm may not have fully extended at the bottom.",
+  momentum: "Worth checking: possible swinging or momentum.",
+  "elbow-drift": "Worth checking: the elbow may be travelling forward.",
+  "low-peak": "Worth checking: arms may not have reached shoulder height.",
+  "high-peak": "Worth checking: arms may have gone well above shoulder height.",
+  shrug: "Worth checking: the shoulders may be shrugging up.",
+  "lean-back": "Worth checking: you may be leaning back or arching.",
+};
+
 function F(
   rep: RepData,
   id: string,
@@ -26,7 +46,7 @@ function F(
   detail?: string,
 ): Finding {
   // Inferred judgements carry less confidence than direct measurements.
-  return { id, message, severity, basis, detail, confidence: Math.round(rep.conf * (basis === "inferred" ? 0.8 : 1) * 100) / 100 };
+  return { id, message: SOFT[id] ?? message, severity, basis, detail, confidence: Math.round(rep.conf * (basis === "inferred" ? 0.8 : 1) * 100) / 100 };
 }
 
 function asymmetry(rep: RepData, thresholdDeg: number): Finding[] {

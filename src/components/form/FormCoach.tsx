@@ -4,14 +4,19 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { loadPose, POSE_CONNECTIONS, TRACKED_JOINTS } from "@/lib/form/pose";
 import { SetAnalyzer } from "@/lib/form/analyzer";
+import { CameraSession } from "@/lib/form/cameraSession";
+import { viewLimitations } from "@/lib/form/viewLimits";
 import { confLabel, VIS_MIN, type Frame, type View } from "@/lib/form/geometry";
 import type { ExerciseDef, LiveState, SetReport } from "@/lib/form/types";
+import { showError } from "@/utils/toast";
 import SetReportView from "./SetReportView";
 
 interface Props {
   def: ExerciseDef;
   workoutId?: string;
   onUseReps?: (reps: number) => void;
+  /** True while a set is being recorded, so the parent can block accidental closing. */
+  onRunningChange?: (running: boolean) => void;
 }
 
 type Stage = "setup" | "loading" | "live" | "report";
@@ -23,7 +28,7 @@ const TONE: Record<string, string> = {
   warn: "bg-ember text-black",
 };
 
-export default function FormCoach({ def, workoutId, onUseReps }: Props) {
+export default function FormCoach({ def, workoutId, onUseReps, onRunningChange }: Props) {
   const [stage, setStage] = useState<Stage>("setup");
   const [view, setView] = useState<View>(def.defaultView);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -37,12 +42,15 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef(0);
+  const session = useRef(new CameraSession());
+  const startToken = useRef(0);
   const analyzer = useRef<SetAnalyzer | null>(null);
   const runningRef = useRef(false);
   const voiceRef = useRef(false);
   const lastSpoken = useRef({ text: "", at: 0 });
+  const haltRef = useRef<(msg: string) => void>(() => {});
+  const runningCb = useRef(onRunningChange);
+  runningCb.current = onRunningChange;
   const mirror = facing === "user";
 
   useEffect(() => {
@@ -50,22 +58,40 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
     if (!voice && "speechSynthesis" in window) window.speechSynthesis.cancel();
   }, [voice]);
 
+  useEffect(() => {
+    runningCb.current?.(running);
+  }, [running]);
+
+  /** Releases the camera and the animation loop, and invalidates any start() still awaiting. Idempotent. */
   const stopCamera = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
+    startToken.current++;
+    session.current.stop();
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
-  const aliveRef = useRef(true);
+  // Exit path: unmount (dialog closed, navigation away).
   useEffect(
     () => () => {
-      aliveRef.current = false;
       stopCamera();
+      runningCb.current?.(false);
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     },
     [stopCamera],
   );
+
+  // Exit path: app backgrounded or page being hidden/closed.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") haltRef.current("Camera stopped because the app moved to the background.");
+    };
+    const onPageHide = () => haltRef.current("Camera stopped because the page was closed.");
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, []);
 
   const draw = (lm: Frame["lm"] | null, vw: number, vh: number) => {
     const c = canvasRef.current;
@@ -117,27 +143,59 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
     window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   };
 
+  const endSet = (pain: boolean) => {
+    const a = analyzer.current;
+    if (!a) return;
+    if (pain) a.setPain();
+    runningRef.current = false;
+    setRunning(false);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    const r = a.finish();
+    stopCamera();
+    setReport(r);
+    setStage("report");
+  };
+
+  /** Stops everything because the camera can no longer be trusted (background, revoked, crashed). */
+  haltRef.current = (msg: string) => {
+    if (stage !== "live" && stage !== "loading") return;
+    if (runningRef.current && analyzer.current) {
+      endSet(false);
+      showError(`${msg} Your set was ended early.`);
+    } else {
+      stopCamera();
+      setStage("setup");
+      setError(msg);
+    }
+  };
+
   const start = async () => {
+    if (session.current.isActive || stage === "loading") return;
     setError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("This browser can't access the camera. Use a recent Chrome or Safari over HTTPS.");
       return;
     }
     setStage("loading");
+    const token = ++startToken.current;
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 720 } },
         audio: false,
       });
-      streamRef.current = stream;
+      if (token !== startToken.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      session.current.attach(stream, () =>
+        haltRef.current("The camera stopped (permission revoked or another app is using it)."),
+      );
       const video = videoRef.current!;
       video.srcObject = stream;
       await video.play();
       const { landmarker, delegate: d } = await loadPose();
-      if (!aliveRef.current || streamRef.current !== stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
+      if (token !== startToken.current) return; // stopCamera() already released everything
       setDelegate(d);
 
       analyzer.current = new SetAnalyzer(def, view);
@@ -147,30 +205,36 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
       let frames = 0;
       let fpsT = performance.now();
 
-      const loop = () => {
-        rafRef.current = requestAnimationFrame(loop);
-        if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
-        lastVideoTime = video.currentTime;
-        const nowMs = performance.now();
-        const res = landmarker.detectForVideo(video, nowMs);
-        const lm = res.landmarks[0];
-        const wl = res.worldLandmarks[0];
-        draw(lm ?? null, video.videoWidth, video.videoHeight);
-        const state = analyzer.current!.push(lm && wl ? { t: nowMs, lm, wl } : null, nowMs);
-        frames++;
-        if (nowMs - fpsT > 1000) {
-          setFps(Math.round((frames * 1000) / (nowMs - fpsT)));
-          frames = 0;
-          fpsT = nowMs;
+      session.current.run(() => {
+        try {
+          if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
+          lastVideoTime = video.currentTime;
+          const nowMs = performance.now();
+          const res = landmarker.detectForVideo(video, nowMs);
+          const lm = res.landmarks[0];
+          const wl = res.worldLandmarks[0];
+          draw(lm ?? null, video.videoWidth, video.videoHeight);
+          const state = analyzer.current!.push(lm && wl ? { t: nowMs, lm, wl } : null, nowMs);
+          frames++;
+          if (nowMs - fpsT > 1000) {
+            setFps(Math.round((frames * 1000) / (nowMs - fpsT)));
+            frames = 0;
+            fpsT = nowMs;
+          }
+          if (nowMs - lastUi > 90) {
+            lastUi = nowMs;
+            setLive(state);
+            if (runningRef.current && state.message) speak(state.message.text);
+          }
+        } catch (e) {
+          haltRef.current(`Pose tracking failed: ${(e as Error)?.message ?? "unknown error"}`);
         }
-        if (nowMs - lastUi > 90) {
-          lastUi = nowMs;
-          setLive(state);
-          if (runningRef.current && state.message) speak(state.message.text);
-        }
-      };
-      loop();
+      });
     } catch (e) {
+      if (token !== startToken.current) {
+        stream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
       stopCamera();
       setStage("setup");
       const name = (e as Error)?.name;
@@ -190,19 +254,6 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
     setRunning(true);
   };
 
-  const endSet = (pain: boolean) => {
-    const a = analyzer.current;
-    if (!a) return;
-    if (pain) a.setPain();
-    runningRef.current = false;
-    setRunning(false);
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    const r = a.finish();
-    stopCamera();
-    setReport(r);
-    setStage("report");
-  };
-
   const again = () => {
     setReport(null);
     setLive(null);
@@ -213,6 +264,7 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
     return <SetReportView report={report} workoutId={workoutId} onUseReps={onUseReps} onAgain={again} />;
 
   const setup = def.views[view];
+  const limits = viewLimitations(def.id, view);
   const conf = live?.conf ?? 0;
 
   return (
@@ -243,6 +295,18 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
             ))}
           </ul>
         </div>
+        {limits.length > 0 && (
+          <div className="rounded-2xl border border-ember/60 p-4">
+            <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-ember">
+              <AlertTriangle className="h-4 w-4" /> What this view can't tell you
+            </div>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+              {limits.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           {(["user", "environment"] as const).map((f) => (
             <button
@@ -278,6 +342,17 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-sm">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               Loading on-device pose model…
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => {
+                  stopCamera();
+                  setStage("setup");
+                }}
+              >
+                Cancel
+              </Button>
             </div>
           )}
 
@@ -325,7 +400,14 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
                 <Button className="h-14 w-full rounded-2xl text-lg font-bold" onClick={beginSet} disabled={!live?.tracking}>
                   Start set
                 </Button>
-                <Button variant="outline" className="w-full rounded-xl" onClick={() => { stopCamera(); setStage("setup"); }}>
+                <Button
+                  variant="outline"
+                  className="w-full rounded-xl"
+                  onClick={() => {
+                    stopCamera();
+                    setStage("setup");
+                  }}
+                >
                   Back to setup
                 </Button>
               </>
@@ -337,18 +419,14 @@ export default function FormCoach({ def, workoutId, onUseReps }: Props) {
                 <Button variant="outline" size="icon" className="h-14 w-14 rounded-2xl" onClick={() => setVoice(!voice)} aria-label="Toggle voice cues">
                   {voice ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
                 </Button>
-                <Button
-                  variant="destructive"
-                  className="col-span-2 h-14 rounded-2xl text-base font-bold"
-                  onClick={() => endSet(true)}
-                >
+                <Button variant="destructive" className="col-span-2 h-14 rounded-2xl text-base font-bold" onClick={() => endSet(true)}>
                   <Octagon className="mr-2 h-5 w-5" /> Pain or something feels wrong — STOP
                 </Button>
               </div>
             )}
             <p className="flex gap-2 text-xs text-muted-foreground">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Never push through pain. Feedback is an automated estimate from one camera, not medical advice.
+              Never push through pain. Feedback is an automated, unvalidated estimate from one camera, not medical advice.
             </p>
           </div>
         )}

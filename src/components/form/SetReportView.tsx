@@ -71,10 +71,10 @@ export default function SetReportView({ report: r, workoutId, onUseReps, onAgain
 
       {r.inconclusive && (
         <p className="rounded-2xl bg-secondary p-3 text-sm">
-          <b>Your technique assessment is inconclusive.</b>{" "}
+          <b>Your technique assessment is inconclusive. Reposition the camera for a better assessment.</b>{" "}
           {r.reps === 0
             ? "No complete reps were detected. Check the camera position instructions and make sure all required joints stay visible."
-            : "Tracking quality was low during this set, so treat the notes below with caution."}
+            : "Tracking quality was too low, so technique notes are withheld. Rep count and range are shown as measured but may be inaccurate."}
         </p>
       )}
 
@@ -88,8 +88,11 @@ export default function SetReportView({ report: r, workoutId, onUseReps, onAgain
       )}
 
       <section className="space-y-2">
-        <h4 className="text-xl font-bold uppercase">Observations</h4>
-        {r.findings.length === 0 ? (
+        <h4 className="text-xl font-bold uppercase">Worth checking</h4>
+        <p className="text-xs text-muted-foreground">
+          Automated suggestions based on unvalidated thresholds. They are prompts to look at your own form, not confirmed faults.
+        </p>
+        {r.inconclusive && r.findings.every((f) => f.id === "inconclusive") ? null : r.findings.length === 0 ? (
           <p className="rounded-2xl border p-3 text-sm text-muted-foreground">
             No issues were flagged for the movements this app checks. That doesn't mean the technique is perfect or risk-free — a camera
             can't see load, joint stress or pain.
@@ -126,15 +129,28 @@ export default function SetReportView({ report: r, workoutId, onUseReps, onAgain
                 <span>{p.rom}°</span>
                 <span>{p.eccSec}/{p.conSec}s</span>
                 <span>{Math.round(p.conf * 100)}%</span>
-                <span className={p.issues ? "text-ember" : "text-muted-foreground"}>{p.issues || "—"}</span>
+                <span className={p.issues ? "text-ember" : "text-muted-foreground"}>
+                  {p.conf < 0.6 ? "n/a" : p.issues || "—"}
+                </span>
               </div>
             ))}
           </div>
         </section>
       )}
 
+      {r.viewLimits?.length > 0 && (
+        <div className="rounded-2xl border border-ember/60 p-3 text-xs text-muted-foreground">
+          <div className="mb-1 font-bold uppercase tracking-widest text-ember">Limits of this camera view</div>
+          <ul className="list-disc space-y-1 pl-4">
+            {r.viewLimits.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="rounded-2xl border p-3 text-xs leading-relaxed text-muted-foreground">
-        <b className="text-foreground">How to read this:</b> "Observed" items are measured directly from your pose. "Inferred" items are
+        <b className="text-foreground">How to read this:</b> All thresholds are unvalidated against real exercise footage. "Observed" items are measured directly from your pose. "Inferred" items are
         interpretations and less certain. {r.limits} This is not a medical assessment or injury diagnosis, and no exercise can be declared
         safe from video. Stop if anything hurts.
       </p>
@@ -142,7 +158,7 @@ export default function SetReportView({ report: r, workoutId, onUseReps, onAgain
       <div className="space-y-2">
         {onUseReps && r.reps > 0 && (
           <Button className="h-12 w-full rounded-xl font-bold" onClick={() => onUseReps(r.reps)}>
-            Use {r.reps} reps in my set log
+            Use {r.reps} reps in my set log{r.inconclusive ? " (check the count)" : ""}
           </Button>
         )}
         <div className="grid grid-cols-2 gap-2">

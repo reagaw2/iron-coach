@@ -6,6 +6,7 @@ import type { ExerciseDef } from "@/lib/form/types";
 
 export default function FormCheck() {
   const [def, setDef] = useState<ExerciseDef | null>(null);
+  const [busy, setBusy] = useState(false);
 
   return (
     <div className="animate-fade-up space-y-5">
@@ -37,11 +38,18 @@ export default function FormCheck() {
         </div>
       ) : (
         <>
-          <button onClick={() => setDef(null)} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary">
+          <button
+            onClick={() => {
+              if (busy && !window.confirm("A set is being recorded. Discard it and stop the camera?")) return;
+              setBusy(false);
+              setDef(null);
+            }}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary"
+          >
             <ChevronLeft className="h-4 w-4" /> All exercises
           </button>
           <h2 className="text-3xl font-bold uppercase">{def.name}</h2>
-          <FormCoach key={def.id} def={def} />
+          <FormCoach key={def.id} def={def} onRunningChange={setBusy} />
         </>
       )}
     </div>
