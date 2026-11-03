@@ -243,7 +243,7 @@ Today is ${new Date().toISOString().slice(0, 10)}.`;
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ model, system, messages: toAnthropicMessages(messages), temperature: 0.4, max_tokens: 1400 }),
+      body: JSON.stringify({ model, system, messages: toAnthropicMessages(messages), max_tokens: 1400 }),
     });
     const requestId = aiRes.headers.get("request-id");
 
