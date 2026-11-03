@@ -25,6 +25,52 @@ Hard rules:
 - Be concise: short paragraphs and bullet points, concrete numbers (sets, reps, RIR, load changes), and finish with exactly what to do next.
 - Use the user's units (shown in the profile).`;
 
+const DEFAULT_MODEL = "claude-sonnet-4-5";
+
+type ChatMessage = { role: string; content: string };
+
+/** Anthropic requires alternating user/assistant turns that start with a user turn. */
+function toAnthropicMessages(msgs: ChatMessage[]): { role: "user" | "assistant"; content: string }[] {
+  const out: { role: "user" | "assistant"; content: string }[] = [];
+  for (const m of msgs) {
+    if (m.role !== "user" && m.role !== "assistant") continue; // never forward system/other roles
+    const content = String(m.content ?? "").trim();
+    if (!content) continue;
+    const last = out[out.length - 1];
+    if (last && last.role === m.role) last.content += `\n\n${content}`;
+    else out.push({ role: m.role, content });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
+}
+
+/** Turns an Anthropic error response into a distinct log code and a safe user-facing message. */
+function classifyProviderError(status: number, raw: string): { code: string; message: string } {
+  let type = "";
+  let msg = "";
+  try {
+    const e = JSON.parse(raw)?.error;
+    type = String(e?.type ?? "");
+    msg = String(e?.message ?? "");
+  } catch { /* non-JSON body */ }
+  const lower = msg.toLowerCase();
+  if (status === 401 || type === "authentication_error")
+    return { code: "AUTH_ERROR", message: "The AI provider rejected the API key. Check ANTHROPIC_API_KEY in the Edge Function secrets." };
+  if (status === 402 || type === "billing_error" || lower.includes("credit balance"))
+    return { code: "BILLING_ERROR", message: "The AI provider account has a billing problem (for example, no credit). Check the Anthropic billing page." };
+  if (status === 403 || type === "permission_error")
+    return { code: "PERMISSION_ERROR", message: "The API key doesn't have permission for this request or model." };
+  if (status === 404 || type === "not_found_error")
+    return { code: "MODEL_UNAVAILABLE", message: "The configured Claude model was not found or isn't available to this key. Check ANTHROPIC_MODEL." };
+  if (status === 429 || type === "rate_limit_error")
+    return { code: "RATE_LIMITED", message: "The AI provider is rate limiting requests. Try again in a minute." };
+  if (status === 529 || type === "overloaded_error")
+    return { code: "OVERLOADED", message: "The AI provider is overloaded right now. Try again shortly." };
+  if (status === 400 || type === "invalid_request_error")
+    return { code: "BAD_REQUEST_TO_PROVIDER", message: "The AI provider rejected the request. Check the server logs." };
+  return { code: `PROVIDER_${status}`, message: `The AI provider returned an unexpected error (${status}).` };
+}
+
 function fmtKg(kg: number, units: string) {
   return units === "imperial" ? `${Math.round((kg / 0.45359237) * 10) / 10}lb` : `${Math.round(kg * 10) / 10}kg`;
 }
@@ -44,10 +90,10 @@ serve(async (req) => {
     if (userErr || !userData.user) return json({ error: "UNAUTHORIZED", message: "Invalid session." }, 401);
     const userId = userData.user.id;
 
-    const apiKey = Deno.env.get("OPENAI_API_KEY");
+    const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) {
-      console.error("[ai-coach] OPENAI_API_KEY is not set");
-      return json({ error: "AI_NOT_CONFIGURED", message: "The AI provider key (OPENAI_API_KEY) hasn't been added to the project's Edge Function secrets yet." }, 503);
+      console.error("[ai-coach] ANTHROPIC_API_KEY is not set");
+      return json({ error: "AI_NOT_CONFIGURED", message: "The AI provider key (ANTHROPIC_API_KEY) hasn't been added to the project's Edge Function secrets yet." }, 503);
     }
 
     const body = await req.json().catch(() => ({}));
@@ -166,7 +212,9 @@ ${(((missedR.data ?? []) as { missed_on: string; category: string; note: string 
 ${(((commitR.data ?? []) as { week_start: string; target_sessions: number }[])).map((c) => `${c.week_start}: ${c.target_sessions} sessions`).join("; ") || "None set."}
 Today is ${new Date().toISOString().slice(0, 10)}.`;
 
-    const messages: { role: string; content: string }[] = [{ role: "system", content: `${SYSTEM_PROMPT}\n\n${data}` }];
+    // Anthropic takes the system prompt in a separate field; messages hold only user/assistant turns.
+    const system = `${SYSTEM_PROMPT}\n\n${data}`;
+    const messages: ChatMessage[] = [];
 
     if (mode === "chat") {
       // deno-lint-ignore no-explicit-any
@@ -187,21 +235,37 @@ Today is ${new Date().toISOString().slice(0, 10)}.`;
       });
     }
 
-    const model = Deno.env.get("OPENAI_MODEL") ?? "gpt-4o-mini";
-    const aiRes = await fetch("https://api.openai.com/v1/chat/completions", {
+    const model = Deno.env.get("ANTHROPIC_MODEL") || DEFAULT_MODEL;
+    const aiRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: 1400 }),
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ model, system, messages: toAnthropicMessages(messages), temperature: 0.4, max_tokens: 1400 }),
     });
+    const requestId = aiRes.headers.get("request-id");
 
     if (!aiRes.ok) {
-      const t = await aiRes.text();
-      console.error("[ai-coach] provider error", { status: aiRes.status, body: t.slice(0, 400) });
-      return json({ error: "AI_PROVIDER_ERROR", message: `The AI provider returned an error (${aiRes.status}). Check the API key, billing and model access.` }, 502);
+      const raw = await aiRes.text();
+      const kind = classifyProviderError(aiRes.status, raw);
+      console.error(`[ai-coach] provider error: ${kind.code}`, { status: aiRes.status, model, requestId, body: raw.slice(0, 400) });
+      return json({ error: "AI_PROVIDER_ERROR", code: kind.code, message: kind.message }, 502);
     }
     const out = await aiRes.json();
-    const reply = out?.choices?.[0]?.message?.content as string | undefined;
-    if (!reply) return json({ error: "AI_EMPTY", message: "The AI returned an empty response." }, 502);
+    const reply = Array.isArray(out?.content)
+      ? (out.content as { type: string; text?: string }[])
+          .filter((b) => b?.type === "text" && typeof b.text === "string")
+          .map((b) => b.text)
+          .join("\n\n")
+          .trim()
+      : "";
+    if (!reply) {
+      console.error("[ai-coach] empty response", { model, requestId, stop_reason: out?.stop_reason });
+      return json({ error: "AI_EMPTY", message: "The AI returned an empty response." }, 502);
+    }
+    console.log("[ai-coach] ok", { model, requestId, usage: out?.usage });
 
     return json({ reply });
   } catch (e) {
