@@ -13,6 +13,7 @@ import Onboarding from "./pages/Onboarding";
 import Train from "./pages/Train";
 import Workout from "./pages/Workout";
 import Library from "./pages/Library";
+import FormCheck from "./pages/FormCheck";
 import Progress from "./pages/Progress";
 import Nutrition from "./pages/Nutrition";
 import Coach from "./pages/Coach";
@@ -41,6 +42,7 @@ const App = () => (
                 <Route path="/" element={<Index />} />
                 <Route path="/train" element={<Train />} />
                 <Route path="/library" element={<Library />} />
+                <Route path="/form-check" element={<FormCheck />} />
                 <Route path="/progress" element={<Progress />} />
                 <Route path="/nutrition" element={<Nutrition />} />
                 <Route path="/coach" element={<Coach />} />

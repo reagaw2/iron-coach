@@ -240,6 +240,7 @@ export default function Workout() {
             return (
               <ExerciseCard
                 key={pe.id}
+                workoutId={workout.id}
                 pe={pe}
                 exercise={ex}
                 logged={logged}

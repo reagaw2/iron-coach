@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Info, Loader2, Minus, Plus, Repeat, StickyNote, Timer, Trash2 } from "lucide-react";
+import { Camera, Check, ChevronDown, Info, Loader2, Minus, Plus, Repeat, StickyNote, Timer, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { cap, type Session, type Suggestion } from "@/lib/engine";
 import { displayToKg, kgToDisplay, wLabel, type Units } from "@/lib/units";
 import type { Exercise, ProgramExercise, SetRow } from "@/lib/types";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import FormCoach from "@/components/form/FormCoach";
+import { exerciseForLibraryName } from "@/lib/form/exercises";
 
 interface Props {
+  workoutId?: string;
   pe: ProgramExercise;
   exercise: Exercise;
   logged: SetRow[];
@@ -51,6 +55,8 @@ export default function ExerciseCard(p: Props) {
   const [note, setNote] = useState("");
   const [showNote, setShowNote] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const formDef = exerciseForLibraryName(exercise.name);
 
   useEffect(() => {
     setWeight(startWeightKg ? String(kgToDisplay(startWeightKg, units)) : "");
@@ -104,6 +110,11 @@ export default function ExerciseCard(p: Props) {
             <Button size="sm" variant="secondary" className="rounded-full" disabled={!p.canSubstitute} onClick={p.onSubstitute}>
               <Repeat className="mr-1.5 h-4 w-4" /> Substitute
             </Button>
+            {formDef && !done && (
+              <Button size="sm" className="rounded-full font-bold" onClick={() => setFormOpen(true)}>
+                <Camera className="mr-1.5 h-4 w-4" /> Form check
+              </Button>
+            )}
           </div>
 
           <div className="space-y-1.5 rounded-2xl bg-secondary p-3 text-sm">
@@ -213,6 +224,23 @@ export default function ExerciseCard(p: Props) {
             {done ? "Reopen exercise" : logged.length < pe.sets ? `Mark exercise complete (${logged.length}/${pe.sets} sets)` : "Mark exercise complete"}
           </Button>
         </div>
+      )}
+      {formDef && formOpen && (
+        <Dialog open onOpenChange={(o) => !o && setFormOpen(false)}>
+          <DialogContent className="max-h-[92vh] overflow-y-auto rounded-3xl">
+            <DialogHeader>
+              <DialogTitle className="text-2xl font-bold uppercase">Form check · {formDef.name}</DialogTitle>
+            </DialogHeader>
+            <FormCoach
+              def={formDef}
+              workoutId={p.workoutId}
+              onUseReps={(n) => {
+                setReps(String(n));
+                setFormOpen(false);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </section>
   );

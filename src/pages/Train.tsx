@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { BookOpen, ChevronDown, Loader2, Minus, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Camera, ChevronDown, Loader2, Minus, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { generateAndSaveProgram, useExercises, useProgram, useSets, useWorkouts } from "@/lib/api";
@@ -107,9 +107,14 @@ export default function Train() {
     <div className="animate-fade-up space-y-6">
       <div className="flex items-end justify-between gap-3">
         <h1 className="text-5xl font-extrabold uppercase leading-none">Train</h1>
-        <Link to="/library" className="inline-flex items-center gap-2 rounded-full bg-secondary px-4 py-2 text-sm font-medium hover:text-primary">
-          <BookOpen className="h-4 w-4" /> Library
-        </Link>
+        <div className="flex gap-2">
+          <Link to="/form-check" className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">
+            <Camera className="h-4 w-4" /> Form coach
+          </Link>
+          <Link to="/library" className="inline-flex items-center gap-2 rounded-full bg-secondary px-4 py-2 text-sm font-medium hover:text-primary">
+            <BookOpen className="h-4 w-4" /> Library
+          </Link>
+        </div>
       </div>
 
       {inProgress && (
