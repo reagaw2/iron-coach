@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
@@ -15,6 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import ExerciseCard from "@/components/workout/ExerciseCard";
 import ExerciseDetail from "@/components/ExerciseDetail";
+import VoiceCoachPanel from "@/components/workout/VoiceCoachPanel";
+import { useVoiceCoach } from "@/hooks/useVoiceCoach";
+import type { ProgramExercise } from "@/lib/types";
 import { showError, showSuccess } from "@/utils/toast";
 
 const loadLocal = <T,>(key: string, fallback: T): T => {
@@ -92,9 +95,30 @@ export default function Workout() {
     return () => clearInterval(t);
   }, [rest]);
   const remaining = rest ? Math.max(0, Math.ceil((rest.end - now) / 1000)) : 0;
+
+  // Voice coach: events are emitted from handlers and timer transitions (never from plain renders).
+  const voice = useVoiceCoach();
+  const emitVoice = voice.emit;
+  const prevRemaining = useRef(0);
   useEffect(() => {
-    if (rest && remaining === 0) navigator.vibrate?.([200, 100, 200]);
-  }, [rest, remaining]);
+    if (rest && remaining === 0) {
+      navigator.vibrate?.([200, 100, 200]);
+      emitVoice({ type: "rest_completed", key: `rest_completed:${rest.end}` });
+    }
+  }, [rest, remaining, emitVoice]);
+  useEffect(() => {
+    // Warn once as the countdown crosses 15 s; rests that start at 15 s or less are not warned.
+    if (rest && prevRemaining.current > 15 && remaining <= 15 && remaining > 0)
+      emitVoice({ type: "rest_warning", key: `rest_warning:${rest.end}`, secondsRemaining: remaining });
+    prevRemaining.current = rest ? remaining : 0;
+  }, [rest, remaining, emitVoice]);
+
+  const startRest = (seconds: number) => {
+    const end = Date.now() + seconds * 1000;
+    setRest({ end });
+    setNow(Date.now());
+    emitVoice({ type: "rest_started", key: `rest_started:${end}`, seconds });
+  };
 
   const pes = dayq.data?.program_exercises ?? [];
   const resolved = (peId: string, def: Exercise) => (subs[peId] ? allEx?.find((e) => e.id === subs[peId]) ?? def : def);
@@ -116,14 +140,24 @@ export default function Workout() {
   const invalidate = () =>
     Promise.all([qc.invalidateQueries({ queryKey: ["wsets", id] }), qc.invalidateQueries({ queryKey: ["sets"] })]);
 
-  const logSet = async (ex: Exercise, pe: { rest_seconds: number | null }, v: { weight_kg: number; reps: number; rir: number | null; notes: string | null }) => {
+  const logSet = async (ex: Exercise, pe: { rest_seconds: number | null; sets: number }, v: { weight_kg: number; reps: number; rir: number | null; notes: string | null }) => {
     if (!user || !id) return;
     const n = mySets.filter((s) => s.exercise_id === ex.id).reduce((m, s) => Math.max(m, s.set_number), 0) + 1;
     const { error } = await supabase.from("workout_sets").insert({ user_id: user.id, workout_id: id, exercise_id: ex.id, set_number: n, ...v });
     if (error) return showError(error.message);
     await invalidate();
-    setRest({ end: Date.now() + (pe.rest_seconds ?? 90) * 1000 });
-    setNow(Date.now());
+    // Announce only what was actually saved.
+    emitVoice({
+      type: "set_logged",
+      key: `set_logged:${id}:${ex.id}:${n}`,
+      exerciseName: ex.name,
+      setNumber: n,
+      setsPrescribed: pe.sets,
+      weightKg: v.weight_kg,
+      reps: v.reps,
+      units,
+    });
+    startRest(pe.rest_seconds ?? 90);
   };
 
   const deleteSet = async (setId: string) => {
@@ -160,6 +194,7 @@ export default function Workout() {
         qc.invalidateQueries({ queryKey: ["workout", id] }),
         qc.invalidateQueries({ queryKey: ["sets"] }),
       ]);
+      emitVoice({ type: "workout_completed", key: `workout_completed:${workout.id}`, workoutName: workout.name, setsLogged: mySets.length });
       setSummary({ volume, sets: mySets.length, prevVolume });
     } catch (e) {
       showError(e instanceof Error ? e.message : "Could not finish workout");
@@ -172,6 +207,7 @@ export default function Workout() {
     if (!workout || !window.confirm("Discard this workout and all its logged sets?")) return;
     const { error } = await supabase.from("workouts").delete().eq("id", workout.id);
     if (error) return showError(error.message);
+    emitVoice({ type: "workout_abandoned", key: `workout_abandoned:${workout.id}` });
     await qc.invalidateQueries({ queryKey: ["workouts"] });
     await qc.invalidateQueries({ queryKey: ["sets"] });
     navigate("/train");
@@ -201,6 +237,36 @@ export default function Workout() {
   const loggedGroups = new Map<string, SetRow[]>();
   mySets.forEach((s) => loggedGroups.set(s.exercise_id, [...(loggedGroups.get(s.exercise_id) ?? []), s]));
 
+  const announceExercise = (pe: ProgramExercise) => {
+    const ex = resolved(pe.id, pe.exercises);
+    const s = suggestNext(prevFor(ex.id)?.sets ?? [], pe.rep_low, pe.rep_high, pe.sets, units, ex.equipment.includes("dumbbells"));
+    emitVoice({
+      type: "exercise_changed",
+      key: `exercise_changed:${pe.id}:${Date.now()}`,
+      exerciseId: ex.id,
+      exerciseName: ex.name,
+      sets: pe.sets,
+      repLow: pe.rep_low,
+      repHigh: pe.rep_high,
+      rir: pe.rir ?? null,
+      setsLogged: (loggedGroups.get(ex.id) ?? []).length,
+      suggestedWeightKg: s.action === "establish" || !s.weightKg ? null : s.weightKg,
+      establishWeight: s.action === "establish",
+      units,
+    });
+  };
+  const startVoice = () => {
+    emitVoice({
+      type: "workout_started",
+      key: `workout_started:${workout.id}`,
+      workoutName: workout.name,
+      exerciseCount: pes.length,
+      isAssessment: !!workout.is_assessment,
+    });
+    const first = pes.find((p) => p.id === activeId) ?? pes.find((p) => !done[p.id]) ?? pes[0];
+    if (first) announceExercise(first);
+  };
+
   return (
     <div className="mx-auto max-w-2xl space-y-4 px-4 pb-40 pt-4">
       <div className="flex items-center justify-between gap-3">
@@ -217,6 +283,8 @@ export default function Workout() {
           </p>
         )}
       </div>
+
+      {!readOnly && <VoiceCoachPanel voice={voice} onStart={startVoice} />}
 
       {readOnly ? (
         <div className="space-y-3">
@@ -250,7 +318,11 @@ export default function Workout() {
                 active={activeId === pe.id}
                 done={!!done[pe.id]}
                 canSubstitute={logged.length === 0}
-                onActivate={() => setActiveId(activeId === pe.id ? null : pe.id)}
+                onActivate={() => {
+                  const opening = activeId !== pe.id;
+                  setActiveId(opening ? pe.id : null);
+                  if (opening) announceExercise(pe);
+                }}
                 onLog={(v) => logSet(ex, pe, v)}
                 onDelete={deleteSet}
                 onInfo={() => setInfo(ex)}
@@ -258,12 +330,13 @@ export default function Workout() {
                 onToggleDone={() => {
                   const nowDone = !done[pe.id];
                   setDone({ ...done, [pe.id]: nowDone });
-                  if (nowDone) setActiveId((pes.find((p) => p.id !== pe.id && !done[p.id]) ?? pe).id);
+                  if (nowDone) {
+                    const next = pes.find((p) => p.id !== pe.id && !done[p.id]);
+                    setActiveId((next ?? pe).id);
+                    if (next) announceExercise(next);
+                  }
                 }}
-                onRest={() => {
-                  setRest({ end: Date.now() + (pe.rest_seconds ?? 90) * 1000 });
-                  setNow(Date.now());
-                }}
+                onRest={() => startRest(pe.rest_seconds ?? 90)}
               />
             );
           })}
