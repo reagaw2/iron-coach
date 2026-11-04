@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MAX_RATE, MIN_RATE } from "@/lib/voice/speechOutput";
 import type { VoiceCoach, VoiceStatus } from "@/hooks/useVoiceCoach";
 import { showError } from "@/utils/toast";
+import CoachChat from "./CoachChat";
 
 interface Props {
   voice: VoiceCoach;
@@ -86,6 +87,8 @@ export default function VoiceCoachPanel({ voice, onStart }: Props) {
           </Button>
         </div>
       )}
+
+      {(voice.active || voice.messages.length > 0) && <CoachChat messages={voice.messages} status={status} />}
 
       {open && (
         <div className="space-y-4 rounded-2xl bg-secondary p-3">

@@ -62,14 +62,14 @@ describe("activation", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit({ type: "workout_started", key: "w", workoutName: "Push Day", exerciseCount: 4, isAssessment: false });
-    expect(synth.last().text).toBe("Starting Push Day. 4 exercises today.");
+    expect(synth.last().text).toBe("Alright, let's get started. Today is Push Day. You've got 4 exercises on the plan.");
   });
 
   it("mentions the baseline only for assessment sessions", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit({ type: "workout_started", key: "w", workoutName: "Pull Day", exerciseCount: 1, isAssessment: true });
-    expect(synth.last().text).toMatch(/1 exercise today/);
+    expect(synth.last().text).toMatch(/1 exercise on the plan/);
     expect(synth.last().text).toMatch(/baseline/);
   });
 });
@@ -79,21 +79,21 @@ describe("announcements are grounded in the event data", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(exercise());
-    expect(synth.last().text).toBe("Bench Press. 3 sets of 6 to 10 reps. Suggested weight: 62.5 kilograms. Aim for about 2 reps in reserve.");
+    expect(synth.last().text).toBe("Next up: Bench Press. 3 sets of 6 to 10 reps. Start around 62.5 kilograms. Keep about 2 reps in reserve.");
   });
 
   it("uses pounds for imperial users", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(exercise({ units: "imperial", suggestedWeightKg: 45.359237 }));
-    expect(synth.last().text).toMatch(/Suggested weight: 100 pounds/);
+    expect(synth.last().text).toMatch(/Start around 100 pounds/);
   });
 
   it("does not invent a weight when there is no history", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(exercise({ suggestedWeightKg: null, establishWeight: true }));
-    expect(synth.last().text).not.toMatch(/Suggested weight/);
+    expect(synth.last().text).not.toMatch(/Start around/);
     expect(synth.last().text).toMatch(/Find a working weight/);
   });
 
@@ -101,21 +101,21 @@ describe("announcements are grounded in the event data", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(exercise({ suggestedWeightKg: null, establishWeight: false, rir: null, repHigh: 6 }));
-    expect(synth.last().text).toBe("Bench Press. 3 sets of 6 reps.");
+    expect(synth.last().text).toBe("Next up: Bench Press. 3 sets of 6 reps.");
   });
 
   it("announces the actual logged weight and reps", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(setLogged(2, { weightKg: 62.5, reps: 7 }));
-    expect(synth.last().text).toBe("Set 2 logged: 62.5 kilograms for 7 reps.");
+    expect(synth.last().text).toBe("Got it. Set 2: 62.5 kilograms for 7 reps.");
   });
 
   it("handles bodyweight sets and the final prescribed set", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit(setLogged(3, { weightKg: 0, reps: 12 }));
-    expect(synth.last().text).toBe("Set 3 logged: 12 reps, no added weight. That was the last prescribed set of Bench Press.");
+    expect(synth.last().text).toBe("Got it. Set 3: 12 reps, no added weight. That's your last set of Bench Press.");
   });
 });
 
@@ -150,9 +150,9 @@ describe("duplicate prevention", () => {
     expect(synth.spoken).toHaveLength(1);
     bus.emit(exercise({ key: "b1", exerciseId: "row", exerciseName: "Barbell Row" }));
     drain(synth);
-    expect(synth.last().text).toMatch(/^Barbell Row/);
+    expect(synth.last().text).toMatch(/^Next up: Barbell Row/);
     bus.emit(exercise({ key: "a3" }));
-    expect(synth.last().text).toMatch(/^Bench Press/);
+    expect(synth.last().text).toMatch(/^Next up: Bench Press/);
   });
 });
 
@@ -169,10 +169,10 @@ describe("rest announcements", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit({ type: "rest_started", key: "r", seconds: 90 });
-    expect(synth.last().text).toBe("Rest 1 minute 30 seconds.");
+    expect(synth.last().text).toBe("Rest for 1 minute 30 seconds. Breathe.");
     drain(synth);
     bus.emit({ type: "rest_warning", key: "rw", secondsRemaining: 15 });
-    expect(synth.last().text).toBe("15 seconds left.");
+    expect(synth.last().text).toBe("15 seconds left. Start getting set up.");
   });
 
   it("tells the user which set is next when rest completes", () => {
@@ -181,7 +181,7 @@ describe("rest announcements", () => {
     bus.emit(setLogged(2));
     drain(synth);
     bus.emit({ type: "rest_completed", key: "rc" });
-    expect(synth.last().text).toBe("Rest over. Get ready for set 3 of 3 on Bench Press.");
+    expect(synth.last().text).toBe("Time's up. Get ready for set 3 of 3 on Bench Press.");
   });
 
   it("points to the next exercise after the last prescribed set", () => {
@@ -190,14 +190,14 @@ describe("rest announcements", () => {
     bus.emit(setLogged(3));
     drain(synth);
     bus.emit({ type: "rest_completed", key: "rc" });
-    expect(synth.last().text).toBe("Rest over. Move on to your next exercise when you're ready.");
+    expect(synth.last().text).toBe("Time's up. Move on to your next exercise when you're ready.");
   });
 
   it("falls back to a generic message when no exercise context exists", () => {
     const { synth, bus, coach } = mk();
     coach.start();
     bus.emit({ type: "rest_completed", key: "rc" });
-    expect(synth.last().text).toBe("Rest over. Get ready for your next set.");
+    expect(synth.last().text).toBe("Time's up. Get ready for your next set.");
   });
 
   it("uses the exercise context from the most recent exercise change", () => {
@@ -206,7 +206,7 @@ describe("rest announcements", () => {
     bus.emit(exercise({ setsLogged: 1 }));
     drain(synth);
     bus.emit({ type: "rest_completed", key: "rc" });
-    expect(synth.last().text).toBe("Rest over. Get ready for set 2 of 3 on Bench Press.");
+    expect(synth.last().text).toBe("Time's up. Get ready for set 2 of 3 on Bench Press.");
   });
 
   it("replaces a queued countdown warning with the rest-over message", () => {
@@ -217,7 +217,7 @@ describe("rest announcements", () => {
     bus.emit({ type: "rest_completed", key: "rc" }); // replaces the warning
     drain(synth);
     expect(synth.texts.some((t) => t.includes("15 seconds left"))).toBe(false);
-    expect(synth.texts.some((t) => t.startsWith("Rest over"))).toBe(true);
+    expect(synth.texts.some((t) => t.startsWith("Time's up"))).toBe(true);
   });
 
   it("drops a stale countdown warning that could not be spoken in time", () => {
@@ -271,7 +271,7 @@ describe("pause, resume, mute", () => {
   it("test voice speaks a sample without needing a workout event, and reports failure when muted", () => {
     const { synth, coach } = mk();
     expect(coach.testVoice()).toBe(true);
-    expect(synth.last().text).toMatch(/Voice coach check/);
+    expect(synth.last().text).toMatch(/it's your coach/);
     coach.setMuted(true);
     expect(coach.testVoice()).toBe(false);
   });
@@ -300,8 +300,8 @@ describe("stop, completion and abandonment", () => {
     bus.emit(setLogged(1));
     bus.emit({ type: "rest_started", key: "r", seconds: 90 }); // queued
     bus.emit({ type: "workout_completed", key: "done", workoutName: "Push Day", setsLogged: 9 });
-    expect(synth.last().text).toBe("Workout complete. You logged 9 sets. Eat, hydrate and sleep well.");
-    expect(synth.texts.some((t) => t.startsWith("Rest 1 minute"))).toBe(false);
+    expect(synth.last().text).toBe("That's the session done. You logged 9 sets. Eat, drink some water, and get a good night's sleep.");
+    expect(synth.texts.some((t) => t.startsWith("Rest for 1 minute"))).toBe(false);
     expect(coach.getSnapshot().finished).toBe(true);
     drain(synth);
     const n = synth.spoken.length;
@@ -351,7 +351,7 @@ describe("cleanup", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(synth.listeners.size).toBe(0);
     bus.emit(setLogged(2));
-    expect(synth.texts).toEqual(["Set 1 logged: 60 kilograms for 8 reps."]);
+    expect(synth.texts).toEqual(["Got it. Set 1: 60 kilograms for 8 reps."]);
   });
 
   it("notifies subscribers when its state changes", () => {
@@ -363,6 +363,39 @@ describe("cleanup", () => {
     coach.resume();
     coach.stop();
     expect(fn).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("coach transcript", () => {
+  it("records what the coach said, rotates openers, and keeps messages while muted", () => {
+    const { synth, bus, coach } = mk();
+    coach.start();
+    bus.emit(setLogged(1));
+    drain(synth);
+    bus.emit(setLogged(2));
+    drain(synth);
+    coach.setMuted(true);
+    bus.emit(setLogged(3));
+    const texts = coach.getSnapshot().messages.map((m) => m.text);
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toMatch(/^Got it\./);
+    expect(texts[1]).toMatch(/^Logged\./);
+    expect(texts[2]).toMatch(/^Noted\./);
+    expect(synth.spoken).toHaveLength(2);
+  });
+
+  it("does not record duplicates or events ignored while paused, and flags safety messages", () => {
+    const { bus, coach } = mk();
+    coach.start();
+    bus.emit(setLogged(1));
+    bus.emit(setLogged(1));
+    coach.pause();
+    bus.emit({ type: "rest_completed", key: "rc" });
+    coach.resume();
+    bus.emit({ type: "safety_warning", key: "s", text: "Stop the set if you feel pain." });
+    const msgs = coach.getSnapshot().messages;
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1].kind).toBe("safety");
   });
 });
 

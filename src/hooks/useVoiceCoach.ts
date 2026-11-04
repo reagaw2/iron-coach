@@ -48,7 +48,7 @@ const EMPTY_SPEECH: SpeechSnapshot = {
 export function useVoiceCoach() {
   const engine = useRef<Engine | null>(null);
   const [speech, setSpeech] = useState<SpeechSnapshot>(EMPTY_SPEECH);
-  const [coach, setCoach] = useState<CoachSnapshot>({ active: false, paused: false, finished: false });
+  const [coach, setCoach] = useState<CoachSnapshot>({ active: false, paused: false, finished: false, messages: [] });
 
   useEffect(() => {
     const s = new SpeechOutput();
@@ -91,7 +91,7 @@ export function useVoiceCoach() {
 
   const status: VoiceStatus = !coach.active ? "inactive" : coach.paused ? "paused" : speech.speaking ? "speaking" : "listening";
 
-  return { status, active: coach.active, paused: coach.paused, speech, start, stop, pause, resume, setMuted, test, emit, setVoice, setRate };
+  return { status, active: coach.active, paused: coach.paused, messages: coach.messages, speech, start, stop, pause, resume, setMuted, test, emit, setVoice, setRate };
 }
 
 export type VoiceCoach = ReturnType<typeof useVoiceCoach>;
