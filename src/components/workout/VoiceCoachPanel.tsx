@@ -27,13 +27,6 @@ export default function VoiceCoachPanel({ voice, onStart }: Props) {
   const { speech, status } = voice;
   const info = STATUS[status];
 
-  if (!speech.supported)
-    return (
-      <div className="rounded-2xl border p-3 text-sm text-muted-foreground">
-        <span className="font-bold text-foreground">Voice coach unavailable.</span> This browser doesn't support speech output. Try Chrome or Safari.
-      </div>
-    );
-
   const test = () => {
     if (!voice.test()) showError(speech.muted ? "Unmute to test the voice." : "Voice is paused or unavailable.");
   };
@@ -88,7 +81,13 @@ export default function VoiceCoachPanel({ voice, onStart }: Props) {
         </div>
       )}
 
-      {(voice.active || voice.messages.length > 0) && <CoachChat messages={voice.messages} status={status} />}
+      {!speech.supported && (
+        <p className="rounded-xl bg-secondary p-2.5 text-xs text-muted-foreground">
+          <span className="font-bold text-foreground">Spoken audio unavailable.</span> This browser doesn't support speech output, so the coach will write its messages here instead. Try Chrome or Safari for voice.
+        </p>
+      )}
+
+      <CoachChat messages={voice.messages} status={status} />
 
       {open && (
         <div className="space-y-4 rounded-2xl bg-secondary p-3">
