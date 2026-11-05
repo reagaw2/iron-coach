@@ -4,12 +4,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCoachMessages, useDailyLogs, useExercises, useFoodLogs, useMissed, useSets, useWorkouts } from "@/lib/api";
 import { buildInsights, todayStr } from "@/lib/engine";
 import { supabase } from "@/integrations/supabase/client";
+import { ageBand, greeting, hookFor } from "@/lib/coachVoice";
 
 const SEEN_EVENT = "coach-seen";
 const seenKey = (uid: string) => `coach:seen:${uid}`;
 const nudgeKey = (uid: string) => `coach:nudge:${uid}`;
-const MAX_NUDGES_PER_DAY = 3;
-const DEDUPE_DAYS = 7;
+const DEDUPE_DAYS = 3;
 
 function readSeen(uid: string | undefined): number | null {
   if (!uid) return null;
@@ -44,8 +44,8 @@ function subscribe(cb: () => void) {
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : 0);
 
 /**
- * Turns the app's rule-based findings into casual coach chat messages (at most a few per day, never repeating
- * a message already sent this week) and reports how many coach messages the student hasn't read yet.
+ * Opens a casual conversation from the app's rule-based findings (one short check-in a day, never the same topic
+ * twice in 3 days, nothing while earlier messages are unread) and counts coach messages the student hasn't read yet.
  */
 export function useCoachInbox() {
   const { user, profile } = useAuth();
@@ -81,32 +81,57 @@ export function useCoachInbox() {
     [profile, exercises, sets, workouts, missed, food, logs],
   );
 
-  // Send today's nudges once per day per device.
+  // One short check-in per day (a greeting, then a one-line hook). The details come once the student replies.
   useEffect(() => {
     if (!uid || !messages || !insights || seen === null || running.current) return;
     const today = todayStr();
     try {
       if (localStorage.getItem(nudgeKey(uid)) === today) return;
+    } catch {
+      return;
+    }
+    // Don't pile on: wait while earlier coach messages are still unread.
+    const hasUnread = messages.some((m) => m.role === "assistant" && ms(m.created_at) > seen);
+    if (hasUnread) return;
+    try {
       localStorage.setItem(nudgeKey(uid), today);
     } catch {
       return;
     }
+
+    const band = ageBand(profile?.age);
     const cutoff = Date.now() - DEDUPE_DAYS * 864e5;
-    const already = new Set(messages.filter((m) => m.role === "assistant" && ms(m.created_at) > cutoff).map((m) => m.content));
-    const order = { warn: 0, info: 1, good: 2 } as const;
-    const fresh = insights
-      .filter((i) => i.level !== "good" && i.chat)
-      .sort((a, b) => order[a.level] - order[b.level])
-      .map((i) => i.chat as string)
-      .filter((t) => !already.has(t))
-      .slice(0, MAX_NUDGES_PER_DAY);
-    if (!fresh.length) return;
+    const sent = new Set(messages.filter((m) => m.role === "assistant" && ms(m.created_at) > cutoff).map((m) => m.content));
+    const topics = insights.filter((i) => i.level !== "good" && i.tag);
+
+    // The first topic that hasn't been raised this week. Low-volume muscles are grouped into one line.
+    let hook: string | null = null;
+    for (const i of topics) {
+      const subjects =
+        i.tag === "low_volume"
+          ? topics.filter((t) => t.tag === "low_volume").map((t) => t.subject ?? "")
+          : i.tag === "neglected"
+            ? (i.subject ?? "").split(", ")
+            : [];
+      const text = hookFor(i, band, subjects.filter(Boolean));
+      if (!sent.has(text)) {
+        hook = text;
+        break;
+      }
+    }
+    if (!hook) return;
+
+    const now = new Date();
+    const dayIndex = Math.floor(now.getTime() / 864e5);
+    const opener = greeting(profile?.display_name, profile?.age, now.getHours(), dayIndex);
+    const lines = [opener, hook];
 
     running.current = true;
     (async () => {
       try {
-        for (const content of fresh) {
-          const { error } = await supabase.from("coach_messages").insert({ user_id: uid, role: "assistant", content });
+        for (let n = 0; n < lines.length; n++) {
+          if (n > 0) await new Promise((r) => setTimeout(r, 1500));
+          const { error } = await supabase.from("coach_messages").insert({ user_id: uid, role: "assistant", content: lines[n] });
           if (error) throw new Error(error.message);
         }
       } catch (e) {
@@ -116,7 +141,7 @@ export function useCoachInbox() {
         qc.invalidateQueries({ queryKey: ["coach_messages"] });
       }
     })();
-  }, [uid, messages, insights, seen, qc]);
+  }, [uid, messages, insights, seen, qc, profile]);
 
   const unread = useMemo(
     () => (seen === null ? 0 : (messages ?? []).filter((m) => m.role === "assistant" && ms(m.created_at) > seen).length),
