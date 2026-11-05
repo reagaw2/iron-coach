@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import MissedDialog from "@/components/MissedDialog";
+import { Bubble, ChatShell, chatTime } from "@/components/coach/ChatUI";
 import { showError } from "@/utils/toast";
 
 function Tile({ icon: Icon, label, value, sub, to }: { icon: React.ElementType; label: string; value: string; sub?: string; to: string }) {
@@ -218,15 +219,22 @@ export default function Index() {
             Ask the coach →
           </Link>
         </div>
-        {insights.slice(0, 4).map((i, idx) => (
-          <div key={idx} className={`flex gap-3 rounded-2xl border p-4 ${i.level === "warn" ? "border-ember/60 bg-ember/10" : "bg-card"}`}>
-            {i.level === "warn" ? <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-ember" /> : i.level === "good" ? <Flame className="mt-0.5 h-5 w-5 shrink-0 text-primary" /> : <Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" />}
-            <div>
-              <div className="font-bold">{i.title}</div>
-              <p className="text-sm text-muted-foreground">{i.body}</p>
-            </div>
-          </div>
-        ))}
+        <ChatShell subtitle={insights.length ? "based on your logs" : "online"}>
+          {insights.length === 0 && (
+            <Bubble side="in" time={chatTime(Date.now())}>
+              <p>Nothing to flag yet. Log a few workouts and I'll start giving you feedback.</p>
+            </Bubble>
+          )}
+          {insights.slice(0, 4).map((i, idx) => (
+            <Bubble key={idx} side="in" tone={i.level === "warn" ? "warn" : "default"} time={chatTime(Date.now())}>
+              <div className="mb-0.5 flex items-center gap-1.5 font-bold">
+                {i.level === "warn" ? <AlertTriangle className="h-3.5 w-3.5 text-ember" /> : i.level === "good" ? <Flame className="h-3.5 w-3.5 text-primary" /> : <Info className="h-3.5 w-3.5 text-primary" />}
+                {i.title}
+              </div>
+              <p className="text-[#c7d0d4]">{i.body}</p>
+            </Bubble>
+          ))}
+        </ChatShell>
       </section>
 
       <MissedDialog dates={dismissed ? [] : misses} onClose={() => setDismissed(true)} />

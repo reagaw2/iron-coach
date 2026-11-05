@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import CoachText from "@/components/coach/CoachText";
+import { Bubble, ChatShell, TypingBubble, chatTime } from "@/components/coach/ChatUI";
 import { showError } from "@/utils/toast";
 
 const QUICK = [
@@ -195,15 +196,15 @@ export default function Coach() {
         </TabsList>
 
         <TabsContent value="chat" className="space-y-4">
-          <div className="min-h-[18rem] space-y-3 rounded-3xl border bg-card p-4">
+          <ChatShell subtitle={pending ? "typing…" : "online"} bodyClassName="min-h-[18rem] max-h-[60vh] overflow-y-auto">
             {isLoading ? (
               <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
             ) : (messages ?? []).length === 0 && !pending ? (
               <div className="space-y-3 py-6 text-center">
-                <p className="text-sm text-muted-foreground">Ask me anything about your training. I'll answer from your actual data and I won't just tell you what you want to hear.</p>
+                <p className="mx-auto max-w-[90%] rounded-lg bg-[#182229] px-3 py-2 text-sm text-[#8696a0]">Ask me anything about your training. I'll answer from your actual data and I won't just tell you what you want to hear.</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {QUICK.map((q) => (
-                    <button key={q} onClick={() => send(q)} className="rounded-full border bg-secondary px-3 py-1.5 text-xs font-medium hover:border-primary">
+                    <button key={q} onClick={() => send(q)} className="rounded-full border border-[#2a3942] bg-[#202c33] px-3 py-1.5 text-xs font-medium text-[#e9edef] hover:border-primary">
                       {q}
                     </button>
                   ))}
@@ -212,31 +213,25 @@ export default function Coach() {
             ) : (
               <>
                 {(messages ?? []).map((m) => (
-                  <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                    <div className={`max-w-[92%] rounded-2xl px-4 py-3 ${m.role === "user" ? "bg-primary text-primary-foreground" : "bg-secondary"}`}>
-                      {m.role === "user" ? <p className="text-sm">{m.content}</p> : <CoachText text={m.content} />}
-                    </div>
-                  </div>
+                  <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)}>
+                    {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <CoachText text={m.content} />}
+                  </Bubble>
                 ))}
                 {pending && (messages ?? []).every((m) => m.content !== pending || m.role !== "user") && (
-                  <div className="flex justify-end">
-                    <div className="max-w-[92%] rounded-2xl bg-primary px-4 py-3 text-sm text-primary-foreground">{pending}</div>
-                  </div>
+                  <Bubble side="out" time={chatTime(Date.now())}>
+                    <p className="whitespace-pre-wrap">{pending}</p>
+                  </Bubble>
                 )}
-                {pending && (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" /> Reviewing your data…
-                  </div>
-                )}
+                {pending && <TypingBubble />}
               </>
             )}
             <div ref={bottom} />
-          </div>
+          </ChatShell>
 
           {(messages ?? []).length > 0 && (
             <div className="flex gap-2 overflow-x-auto pb-1">
               {QUICK.slice(0, 5).map((q) => (
-                <button key={q} disabled={!!pending} onClick={() => send(q)} className="shrink-0 rounded-full border bg-secondary px-3 py-1.5 text-xs font-medium hover:border-primary disabled:opacity-50">
+                <button key={q} disabled={!!pending} onClick={() => send(q)} className="shrink-0 rounded-full border border-[#2a3942] bg-[#202c33] px-3 py-1.5 text-xs font-medium text-[#e9edef] hover:border-primary disabled:opacity-50">
                   {q}
                 </button>
               ))}
@@ -250,8 +245,8 @@ export default function Coach() {
               send(input);
             }}
           >
-            <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask your coach…" maxLength={2000} className="h-12 rounded-2xl" disabled={!!pending} />
-            <Button type="submit" size="icon" className="h-12 w-12 shrink-0 rounded-2xl" disabled={!!pending || !input.trim()} aria-label="Send">
+            <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask your coach…" maxLength={2000} className="h-12 rounded-full border-[#2a3942] bg-[#202c33] px-5 text-[#e9edef]" disabled={!!pending} />
+            <Button type="submit" size="icon" className="h-12 w-12 shrink-0 rounded-full" disabled={!!pending || !input.trim()} aria-label="Send">
               <Send className="h-5 w-5" />
             </Button>
           </form>
