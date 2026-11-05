@@ -23,7 +23,7 @@ export default function Auth() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "IronCoach – Sign in";
+    document.title = "GYMBUDDY AI – Sign in";
   }, []);
 
   if (!loading && session) return <Navigate to="/" replace />;

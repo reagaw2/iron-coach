@@ -33,7 +33,7 @@ export default function CoachChat({ messages, status }: Props) {
           <Mic2 className="h-4 w-4" />
         </div>
         <div className="leading-tight">
-          <div className="text-sm font-bold text-[#e9edef]">Coach</div>
+          <div className="text-sm font-bold text-[#e9edef]">GYMBUDDY AI</div>
           <div className={cn("text-xs", status === "speaking" ? "text-primary" : "text-[#8696a0]")}>{SUBTITLE[status]}</div>
         </div>
       </div>

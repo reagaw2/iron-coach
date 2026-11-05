@@ -294,7 +294,7 @@ export function HealthSection({ value, onChange }: SectionProps) {
       <div className="space-y-1.5">
         <Label>Injuries, limitations, medical considerations</Label>
         <Textarea className="rounded-xl" rows={3} placeholder="None, or describe." value={value.injuries ?? ""} onChange={(e) => onChange({ injuries: e.target.value })} />
-        <p className="text-xs text-muted-foreground">IronCoach gives training guidance, not medical advice. See a clinician for pain or medical concerns.</p>
+        <p className="text-xs text-muted-foreground">GYMBUDDY AI gives training guidance, not medical advice. See a clinician for pain or medical concerns.</p>
       </div>
       <div className="space-y-1.5">
         <Label>Dietary preferences and restrictions</Label>

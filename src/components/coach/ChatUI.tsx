@@ -15,7 +15,7 @@ interface ShellProps {
   bodyClassName?: string;
 }
 
-export function ChatShell({ title = "Coach", subtitle = "online", children, className, bodyClassName }: ShellProps) {
+export function ChatShell({ title = "GYMBUDDY AI", subtitle = "online", children, className, bodyClassName }: ShellProps) {
   return (
     <div className={cn("overflow-hidden rounded-3xl border border-[#2a3942] bg-[#0b141a]", className)}>
       <div className="flex items-center gap-3 bg-[#202c33] px-4 py-3">

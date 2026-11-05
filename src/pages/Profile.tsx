@@ -95,7 +95,7 @@ export default function Profile() {
               <Bell className="h-4 w-4 text-primary" /> Training-day reminders
             </Label>
             <p className="text-xs text-muted-foreground">
-              Shows a browser notification when you open IronCoach on a training day you haven't trained. Background push while the app is closed needs a push service, which isn't configured yet.
+              Shows a browser notification when you open GYMBUDDY AI on a training day you haven't trained. Background push while the app is closed needs a push service, which isn't configured yet.
             </p>
           </div>
           <Switch checked={!!draft.reminders_enabled} onCheckedChange={toggleReminders} />

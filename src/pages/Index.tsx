@@ -91,7 +91,7 @@ export default function Index() {
     if (!profile?.reminders_enabled || !scheduledToday || doneToday || !("Notification" in window)) return;
     if (Notification.permission !== "granted" || sessionStorage.getItem(`reminded:${today}`)) return;
     sessionStorage.setItem(`reminded:${today}`, "1");
-    new Notification("IronCoach", { body: "Training day. Your session is waiting." });
+    new Notification("GYMBUDDY AI", { body: "Training day. Your session is waiting." });
   }, [profile?.reminders_enabled, scheduledToday, doneToday, today]);
 
   const start = async () => {
