@@ -21,7 +21,7 @@ Rules:
 - Include common regional dishes when you recognise them (for example waakye, jollof, matooke, ugali, injera) and say which one you think it is.
 - Set confidence to "low" when the food is hard to identify, partly hidden, mixed together (soups, stews, sauces) or the portion is very uncertain; otherwise "medium" or "high".
 - If the image does not contain food or drink, set is_food to false and return no items.
-- Always report through the report_meal tool.`;
+- You MUST report your answer by calling the report_meal tool exactly once. Do not reply with plain text.`;
 
 const TOOL = {
   name: "report_meal",
@@ -94,7 +94,6 @@ serve(async (req) => {
         max_tokens: 1200,
         system: SYSTEM,
         tools: [TOOL],
-        tool_choice: { type: "tool", name: "report_meal" },
         messages: [
           {
             role: "user",
@@ -114,6 +113,7 @@ serve(async (req) => {
         res.status === 401 ? "The AI provider rejected the API key. Check ANTHROPIC_API_KEY."
         : res.status === 402 ? "The AI provider account has a billing problem."
         : res.status === 429 ? "The AI provider is rate limiting requests. Try again in a minute."
+        : res.status === 400 ? "The scan request was rejected by the AI provider. Check the function logs."
         : res.status === 404 ? "The configured Claude model isn't available to this key. Check ANTHROPIC_MODEL."
         : "The food scan service had a problem. Try again shortly.";
       return json({ error: "AI_PROVIDER_ERROR", message }, 502);
