@@ -15,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import CoachText from "@/components/coach/CoachText";
 import { Bubble, ChatShell, TypingBubble, chatTime } from "@/components/coach/ChatUI";
 import { showError } from "@/utils/toast";
+import { markCoachSeen } from "@/hooks/useCoachInbox";
 
 const QUICK = [
   "What should I train today?",
@@ -90,6 +91,13 @@ export default function Coach() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages?.length, pending]);
+
+  // Everything in the chat counts as read while this page is open.
+  useEffect(() => {
+    if (!user || !messages) return;
+    const latest = messages.reduce((m, x) => Math.max(m, x.created_at ? new Date(x.created_at).getTime() : 0), 0);
+    if (latest) markCoachSeen(user.id, latest);
+  }, [user, messages]);
 
   const send = async (text: string, mode: "chat" | "weekly" = "chat") => {
     if (!user || pending) return;

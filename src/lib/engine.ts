@@ -492,6 +492,8 @@ export interface Insight {
   level: "good" | "info" | "warn";
   title: string;
   body: string;
+  /** Casual, chat-style version of the same finding, used for coach messages. */
+  chat?: string;
 }
 
 export function buildInsights(args: {
@@ -512,6 +514,7 @@ export function buildInsights(args: {
     out.push({
       level: "warn",
       title: "You flagged pain today",
+      chat: "Hey, you flagged pain today 😬 Burn and soreness are normal, but sharp, joint or lingering pain isn't. Don't push through it. Skip whatever sets it off, and if it hangs around, get it looked at by a clinician.",
       body: "Muscular burn and soreness are normal. Sharp, joint, or lingering pain is not. Don't train through it; skip the aggravating movement and get it assessed by a clinician if it persists.",
     });
   }
@@ -520,6 +523,7 @@ export function buildInsights(args: {
     out.push({
       level: "info",
       title: "Baseline phase",
+      chat: "Hey! I'm still getting to know you 👋 Log 2-3 sessions (weight, reps and how close to failure) and I'll start giving you proper feedback.",
       body: "I need at least 2-3 logged sessions before judging volume or progress. Log every set honestly (weight, reps, RIR).",
     });
   } else {
@@ -529,6 +533,7 @@ export function buildInsights(args: {
       out.push({
         level: "warn",
         title: `${cap(v.muscle)} volume is low`,
+        chat: `Quick heads up: ${v.muscle} only got ${v.sets} hard sets in the last 7 days. For most growth we're aiming for 10+ a week. Are you finishing all the sets in your plan? Let's sort that before adding more.`,
         body: `${v.sets} hard sets in the last 7 days for a priority muscle. Research suggests roughly 10+ weekly sets for most growth. Check you're completing the prescribed sets before adding more.`,
       })
     );
@@ -536,6 +541,7 @@ export function buildInsights(args: {
       out.push({
         level: "warn",
         title: `${cap(v.muscle)} volume is very high`,
+        chat: `Whoa, ${v.muscle} is at ${v.sets} sets in 7 days. That's a lot! Past ~20 you get less back and recovery gets expensive. How's the soreness?`,
         body: `${v.sets} sets in 7 days. Past ~20 sets the returns shrink and recovery cost rises. Watch fatigue and soreness.`,
       })
     );
@@ -544,6 +550,7 @@ export function buildInsights(args: {
       out.push({
         level: "info",
         title: "Muscles not trained this week",
+        chat: `I haven't seen any sets for ${neglected.map((n) => n.muscle).join(", ")} in the last 7 days. Can we fit those in this week?`,
         body: `No sets logged for ${neglected.map((n) => n.muscle).join(", ")} in the last 7 days.`,
       });
 
@@ -552,8 +559,8 @@ export function buildInsights(args: {
       const t = analyseTrend(ss);
       const name = exById.get(exId)?.name;
       if (!name) return;
-      if (t.status === "plateau") out.push({ level: "warn", title: `${name}: plateau`, body: t.message });
-      if (t.status === "regressing") out.push({ level: "warn", title: `${name}: performance dropping`, body: t.message });
+      if (t.status === "plateau") out.push({ level: "warn", title: `${name}: plateau`, body: t.message, chat: `Heads up on ${name}. ${t.message}` });
+      if (t.status === "regressing") out.push({ level: "warn", title: `${name}: performance dropping`, body: t.message, chat: `Heads up on ${name}. ${t.message}` });
     });
   }
 
@@ -562,6 +569,7 @@ export function buildInsights(args: {
     out.push({
       level: "warn",
       title: "Pattern: avoidable missed sessions",
+      chat: `You've missed ${ex.avoidable} sessions in the last 30 days because of motivation or time. Be honest with me, what's getting in the way? Block the sessions in your calendar and set a "bare minimum" workout for the bad days.`,
       body: `${ex.avoidable} sessions in 30 days missed for motivation or time. Those are decisions, not circumstances. Put sessions in your calendar and set a minimum viable workout for bad days.`,
     });
   }
@@ -569,6 +577,7 @@ export function buildInsights(args: {
     out.push({
       level: "info",
       title: "Several missed sessions had real causes",
+      chat: "A few of your missed sessions had real reasons, and that's totally fine. Don't force it when you're ill or injured. Ease back in with a bit less volume 👍",
       body: "Illness, injury and recovery needs are legitimate. Don't chase a streak by training unwell or injured. Re-enter at reduced volume.",
     });
   }
@@ -583,6 +592,7 @@ export function buildInsights(args: {
       out.push({
         level: "warn",
         title: "Protein is short",
+        chat: `Your protein's been a bit low, about ${Math.round(avgProtein)} g on logged days vs a ~${target} g target 🍗 Let's fix that before we blame the programme.`,
         body: `Averaging ${Math.round(avgProtein)} g on logged days vs a ~${target} g target. Fix this before blaming your programme.`,
       });
   }

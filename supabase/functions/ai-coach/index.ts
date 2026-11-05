@@ -213,7 +213,8 @@ ${(((commitR.data ?? []) as { week_start: string; target_sessions: number }[])).
 Today is ${new Date().toISOString().slice(0, 10)}.`;
 
     // Anthropic takes the system prompt in a separate field; messages hold only user/assistant turns.
-    const system = `${SYSTEM_PROMPT}\n\n${data}`;
+    const CHAT_STYLE = `\n\nChat style (applies to casual chat messages only, not the structured weekly review or advice evaluation): you are texting with the user in a WhatsApp-style chat. Write like a friendly, real coach: casual, warm and brief, usually 1 to 4 short sentences, plain language, an occasional emoji is fine. Ask a quick follow-up question when it helps. Keep every hard rule above (data-grounded, honest, safety first) and stay direct: casual does not mean agreeing with everything. Only go longer or use bullets when the user asks for a plan or detailed breakdown.`;
+    const system = `${SYSTEM_PROMPT}${mode === "chat" ? CHAT_STYLE : ""}\n\n${data}`;
     const messages: ChatMessage[] = [];
 
     if (mode === "chat") {

@@ -2,6 +2,19 @@ import { NavLink, Outlet } from "react-router-dom";
 import { Dumbbell, Home, MessageSquare, TrendingUp, User, Utensils } from "lucide-react";
 import Logo from "./Logo";
 import { cn } from "@/lib/utils";
+import { useCoachInbox } from "@/hooks/useCoachInbox";
+
+function UnreadPin({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className={cn("flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#25d366] px-1 text-[10px] font-bold leading-none text-[#0b141a]", className)}
+      aria-label={`${count} unread coach messages`}
+    >
+      {count > 9 ? "9+" : count}
+    </span>
+  );
+}
 
 const NAV = [
   { to: "/", label: "Home", icon: Home },
@@ -13,6 +26,7 @@ const NAV = [
 ];
 
 export default function AppShell() {
+  const { unread } = useCoachInbox();
   return (
     <div className="min-h-screen md:pl-60">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar p-5 md:flex">
@@ -34,6 +48,7 @@ export default function AppShell() {
             >
               <n.icon className="h-5 w-5" />
               {n.label}
+              {n.to === "/coach" && <UnreadPin count={unread} className="ml-auto" />}
             </NavLink>
           ))}
         </nav>
@@ -61,7 +76,10 @@ export default function AppShell() {
                 )
               }
             >
-              <n.icon className="h-5 w-5" />
+              <span className="relative">
+                <n.icon className="h-5 w-5" />
+                {n.to === "/coach" && <UnreadPin count={unread} className="absolute -right-2.5 -top-2 ring-2 ring-card" />}
+              </span>
               {n.label}
             </NavLink>
           ))}

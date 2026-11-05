@@ -153,8 +153,8 @@ export function useCoachMessages() {
     enabled: !!user,
     queryFn: async () =>
       unwrap(
-        await supabase.from("coach_messages").select("*").order("created_at").limit(100)
-      ) as CoachMessage[],
+        await supabase.from("coach_messages").select("*").order("created_at", { ascending: false }).limit(100)
+      ).reverse() as CoachMessage[],
   });
 }
 

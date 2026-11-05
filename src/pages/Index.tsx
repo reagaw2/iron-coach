@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import MissedDialog from "@/components/MissedDialog";
-import { Bubble, ChatShell, chatTime } from "@/components/coach/ChatUI";
 import { showError } from "@/utils/toast";
 
 function Tile({ icon: Icon, label, value, sub, to }: { icon: React.ElementType; label: string; value: string; sub?: string; to: string }) {
@@ -211,31 +210,6 @@ export default function Index() {
         <p className="text-xs text-muted-foreground">1RM values are estimates (Epley formula) from your logged sets, not tested maxes.</p>
       </section>
 
-      {/* Coach */}
-      <section className="space-y-3">
-        <div className="flex items-end justify-between">
-          <h2 className="text-2xl font-bold uppercase">Coach says</h2>
-          <Link to="/coach" className="text-sm text-primary">
-            Ask the coach →
-          </Link>
-        </div>
-        <ChatShell subtitle={insights.length ? "based on your logs" : "online"}>
-          {insights.length === 0 && (
-            <Bubble side="in" time={chatTime(Date.now())}>
-              <p>Nothing to flag yet. Log a few workouts and I'll start giving you feedback.</p>
-            </Bubble>
-          )}
-          {insights.slice(0, 4).map((i, idx) => (
-            <Bubble key={idx} side="in" tone={i.level === "warn" ? "warn" : "default"} time={chatTime(Date.now())}>
-              <div className="mb-0.5 flex items-center gap-1.5 font-bold">
-                {i.level === "warn" ? <AlertTriangle className="h-3.5 w-3.5 text-ember" /> : i.level === "good" ? <Flame className="h-3.5 w-3.5 text-primary" /> : <Info className="h-3.5 w-3.5 text-primary" />}
-                {i.title}
-              </div>
-              <p className="text-[#c7d0d4]">{i.body}</p>
-            </Bubble>
-          ))}
-        </ChatShell>
-      </section>
 
       <MissedDialog dates={dismissed ? [] : misses} onClose={() => setDismissed(true)} />
     </div>
