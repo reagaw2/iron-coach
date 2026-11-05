@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Droplets, Plus, Search, Trash2 } from "lucide-react";
+import { Camera, Droplets, Plus, Search, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDailyLogs, useFoodLogs, useFoods } from "@/lib/api";
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Chip } from "@/components/ProfileSections";
 import { showError } from "@/utils/toast";
+import FoodScanDialog from "./FoodScanDialog";
 
 const MEALS = ["breakfast", "lunch", "dinner", "snack"];
 
@@ -38,6 +39,7 @@ export default function NutritionTab() {
   const { data: foods } = useFoods();
   const { data: daily } = useDailyLogs(14);
   const [open, setOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [q, setQ] = useState("");
   const [region, setRegion] = useState<string | null>(null);
   const [meal, setMeal] = useState("lunch");
@@ -147,9 +149,14 @@ export default function NutritionTab() {
       <section className="space-y-3 rounded-3xl border bg-card p-5">
         <div className="flex items-center justify-between">
           <h3 className="text-2xl font-bold uppercase">Meals</h3>
-          <Button className="rounded-xl font-bold" onClick={() => setOpen(true)}>
-            <Plus className="mr-1.5 h-4 w-4" /> Add food
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" className="rounded-xl font-bold" onClick={() => setScanOpen(true)}>
+              <Camera className="mr-1.5 h-4 w-4" /> Scan
+            </Button>
+            <Button className="rounded-xl font-bold" onClick={() => setOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" /> Add food
+            </Button>
+          </div>
         </div>
         {today.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing logged today.</p>
@@ -201,6 +208,8 @@ export default function NutritionTab() {
         </ul>
         <p className="text-xs text-muted-foreground">Food values are approximate averages. Cooking method and portion size change them. Check labels where you can.</p>
       </section>
+
+      <FoodScanDialog open={scanOpen} onOpenChange={setScanOpen} date={date} onSaved={refresh} />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[88vh] overflow-y-auto rounded-3xl">
