@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { useCoachMessages, useDailyLogs, useExercises, useFoodLogs, useMissed, useSets, useWorkouts } from "@/lib/api";
-import { buildInsights, todayStr } from "@/lib/engine";
+import { useCoachMessages, useMissed, useProgram, useWorkouts } from "@/lib/api";
+import { todayStr, unloggedMisses } from "@/lib/engine";
+import { nextDayIndex } from "@/lib/schedule";
 import { supabase } from "@/integrations/supabase/client";
-import { ageBand, greeting, hookFor } from "@/lib/coachVoice";
+import { planCheckIn } from "@/lib/coachVoice";
 
 const SEEN_EVENT = "coach-seen";
 const seenKey = (uid: string) => `coach:seen:${uid}`;
-const nudgeKey = (uid: string) => `coach:nudge:${uid}`;
-const DEDUPE_DAYS = 3;
+const nudgeKey = (uid: string) => `coach:checkins:${uid}`;
 
 function readSeen(uid: string | undefined): number | null {
   if (!uid) return null;
@@ -44,20 +44,17 @@ function subscribe(cb: () => void) {
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : 0);
 
 /**
- * Opens a casual conversation from the app's rule-based findings (one short check-in a day, never the same topic
- * twice in 3 days, nothing while earlier messages are unread) and counts coach messages the student hasn't read yet.
+ * Sends one short, schedule-based check-in (ready to train and what time, or what happened to a missed session),
+ * never repeats it, waits while earlier messages are unread, and counts unread coach messages.
  */
 export function useCoachInbox() {
   const { user, profile } = useAuth();
   const qc = useQueryClient();
   const uid = user?.id;
   const { data: messages } = useCoachMessages();
-  const { data: exercises } = useExercises();
-  const { data: sets } = useSets(120);
+  const { data: program } = useProgram();
   const { data: workouts } = useWorkouts(120);
   const { data: missed } = useMissed();
-  const { data: food } = useFoodLogs(14);
-  const { data: logs } = useDailyLogs(14);
   const running = useRef(false);
 
   const seen = useSyncExternalStore(
@@ -73,65 +70,43 @@ export function useCoachInbox() {
     markCoachSeen(uid, latest || Date.now() - 5 * 60_000);
   }, [uid, messages, seen]);
 
-  const insights = useMemo(
-    () =>
-      profile && exercises && sets && workouts && missed && food && logs
-        ? buildInsights({ profile, exercises, sets, workouts, missed, foodLogs: food, todayLog: logs.find((l) => l.log_date === todayStr()) })
-        : null,
-    [profile, exercises, sets, workouts, missed, food, logs],
-  );
-
-  // One short check-in per day (a greeting, then a one-line hook). The details come once the student replies.
   useEffect(() => {
-    if (!uid || !messages || !insights || seen === null || running.current) return;
-    const today = todayStr();
-    try {
-      if (localStorage.getItem(nudgeKey(uid)) === today) return;
-    } catch {
-      return;
-    }
-    // Don't pile on: wait while earlier coach messages are still unread.
-    const hasUnread = messages.some((m) => m.role === "assistant" && ms(m.created_at) > seen);
-    if (hasUnread) return;
-    try {
-      localStorage.setItem(nudgeKey(uid), today);
-    } catch {
-      return;
-    }
-
-    const band = ageBand(profile?.age);
-    const cutoff = Date.now() - DEDUPE_DAYS * 864e5;
-    const sent = new Set(messages.filter((m) => m.role === "assistant" && ms(m.created_at) > cutoff).map((m) => m.content));
-    const topics = insights.filter((i) => i.level !== "good" && i.tag);
-
-    // The first topic that hasn't been raised this week. Low-volume muscles are grouped into one line.
-    let hook: string | null = null;
-    for (const i of topics) {
-      const subjects =
-        i.tag === "low_volume"
-          ? topics.filter((t) => t.tag === "low_volume").map((t) => t.subject ?? "")
-          : i.tag === "neglected"
-            ? (i.subject ?? "").split(", ")
-            : [];
-      const text = hookFor(i, band, subjects.filter(Boolean));
-      if (!sent.has(text)) {
-        hook = text;
-        break;
-      }
-    }
-    if (!hook) return;
-
+    if (!uid || !messages || !workouts || !missed || !profile || program === undefined || seen === null || running.current) return;
     const now = new Date();
-    const dayIndex = Math.floor(now.getTime() / 864e5);
-    const opener = greeting(profile?.display_name, profile?.age, now.getHours(), dayIndex);
-    const lines = [opener, hook];
+    const today = todayStr();
+    const schedule = profile.schedule_days ?? [];
+    const misses = program ? unloggedMisses(schedule, workouts, missed, program.created_at.slice(0, 10)) : [];
+    const nextSession = program && program.program_days.length ? (program.program_days[nextDayIndex(program, workouts)]?.name ?? null) : null;
+
+    const plan = planCheckIn({
+      name: profile.display_name,
+      age: profile.age,
+      now,
+      scheduledToday: schedule.includes(now.getDay()),
+      doneToday: workouts.some((w) => w.status === "completed" && w.scheduled_date === today),
+      inProgress: workouts.some((w) => w.status === "in_progress"),
+      nextSession,
+      recentMissDate: misses[0] ?? null,
+    });
+    if (!plan) return;
+
+    // Never while earlier coach messages are unread, and each check-in only once.
+    if (messages.some((m) => m.role === "assistant" && ms(m.created_at) > seen)) return;
+    const keys = plan.kind === "missed" ? [`miss:${plan.key}`, `day:${today}`] : [`day:${today}`];
+    try {
+      const done: string[] = JSON.parse(localStorage.getItem(nudgeKey(uid)) ?? "[]");
+      if (keys.some((k) => done.includes(k))) return;
+      localStorage.setItem(nudgeKey(uid), JSON.stringify([...done, ...keys].slice(-20)));
+    } catch {
+      return;
+    }
 
     running.current = true;
     (async () => {
       try {
-        for (let n = 0; n < lines.length; n++) {
+        for (let n = 0; n < plan.lines.length; n++) {
           if (n > 0) await new Promise((r) => setTimeout(r, 1500));
-          const { error } = await supabase.from("coach_messages").insert({ user_id: uid, role: "assistant", content: lines[n] });
+          const { error } = await supabase.from("coach_messages").insert({ user_id: uid, role: "assistant", content: plan.lines[n] });
           if (error) throw new Error(error.message);
         }
       } catch (e) {
@@ -141,7 +116,7 @@ export function useCoachInbox() {
         qc.invalidateQueries({ queryKey: ["coach_messages"] });
       }
     })();
-  }, [uid, messages, insights, seen, qc, profile]);
+  }, [uid, messages, workouts, missed, program, seen, qc, profile]);
 
   const unread = useMemo(
     () => (seen === null ? 0 : (messages ?? []).filter((m) => m.role === "assistant" && ms(m.created_at) > seen).length),
