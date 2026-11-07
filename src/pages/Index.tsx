@@ -47,6 +47,7 @@ export default function Index() {
   const scheduledToday = plan.status === "due";
   const doneToday = plan.status === "done";
   const inProgress = (workouts ?? []).find((w) => w.status === "in_progress");
+  const doneWorkout = (workouts ?? []).find((w) => w.status === "completed" && w.scheduled_date === today);
   const target = profile ? nutritionTargets(profile) : null;
 
   const nextIdx = program && workouts ? nextDayIndex(program, workouts) : 0;
@@ -134,13 +135,16 @@ export default function Index() {
                 <div className="text-xs font-bold uppercase tracking-widest text-primary">
                   {inProgress ? "In progress" : doneToday ? "Done today" : scheduledToday ? "Today's workout" : plan.status === "postponed" ? "Moved to tomorrow" : "Rest day · next session"}
                 </div>
-                <h2 className="text-5xl font-extrabold uppercase leading-none">{nextDay.name}</h2>
+                <h2 className="text-5xl font-extrabold uppercase leading-none">{doneWorkout ? doneWorkout.name : nextDay.name}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {nextDay.focus} · {nextDay.program_exercises.length} exercises · {nextDay.program_exercises.reduce((a, p) => a + p.sets, 0)} sets
+                  {doneWorkout
+                    ? `Nice work. Next up: ${nextDay.name}.`
+                    : `${nextDay.focus} · ${nextDay.program_exercises.length} exercises · ${nextDay.program_exercises.reduce((a, p) => a + p.sets, 0)} sets`}
                 </p>
               </div>
               {doneToday && <CheckCircle2 className="h-8 w-8 text-primary" />}
             </div>
+            {!doneToday && (
             <ul className="flex flex-wrap gap-2">
               {nextDay.program_exercises.slice(0, 6).map((p) => (
                 <li key={p.id} className="rounded-full bg-secondary px-3 py-1 text-xs">
@@ -148,14 +152,21 @@ export default function Index() {
                 </li>
               ))}
             </ul>
+            )}
             {!scheduledToday && !doneToday && (
               <p className="text-sm text-muted-foreground">Rest day. Your week adjusts to what you actually do, so recover well. You can still train if you're fresh, but don't add days just to feel busy.</p>
             )}
-            <Button className="h-14 w-full rounded-2xl text-lg font-bold" disabled={busy} onClick={start}>
-              {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Play className="mr-2 h-5 w-5" />}
-              {inProgress ? "Resume workout" : doneToday ? "Train again anyway" : "Start workout"}
-            </Button>
-            {afterDay && (
+            {doneToday ? (
+              <Button asChild variant="secondary" className="h-12 w-full rounded-2xl font-bold">
+                <Link to="/train">See what's next</Link>
+              </Button>
+            ) : (
+              <Button className="h-14 w-full rounded-2xl text-lg font-bold" disabled={busy} onClick={start}>
+                {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Play className="mr-2 h-5 w-5" />}
+                {inProgress ? "Resume workout" : "Start workout"}
+              </Button>
+            )}
+            {afterDay && !doneToday && (
               <p className="text-xs text-muted-foreground">
                 Then: <span className="font-medium text-foreground">{afterDay.name}</span>
               </p>
