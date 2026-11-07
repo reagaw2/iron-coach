@@ -67,6 +67,7 @@ export default function Coach() {
 
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<string | null>(null);
+  const [stage, setStage] = useState<"sent" | "delivered" | "read">("sent");
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState("");
   const [reviewing, setReviewing] = useState(false);
@@ -109,6 +110,7 @@ export default function Coach() {
     if (!content) return;
     setError(null);
     setPending(content);
+    setStage("sent");
     setInput("");
     let saved = false;
     try {
@@ -116,6 +118,12 @@ export default function Coach() {
       if (e1) throw new Error(e1.message);
       saved = true;
       await qc.invalidateQueries({ queryKey: ["coach_messages"] });
+      // Delivered only if the coach backend answers; then read a moment later, then typing.
+      const ping = await supabase.functions.invoke("ai-coach", { body: { mode: "ping" } });
+      if (ping.error || !ping.data?.ok) throw new Error("The coach is away right now.");
+      setStage("delivered");
+      await new Promise((r) => setTimeout(r, 1800));
+      setStage("read");
       const reply = await callCoach({ mode, message: content });
       const { error: e2 } = await supabase.from("coach_messages").insert({ user_id: user.id, role: "assistant", content: reply });
       if (e2) throw new Error(e2.message);
@@ -216,7 +224,7 @@ export default function Coach() {
         </TabsList>
 
         <TabsContent value="chat" className="space-y-4">
-          <ChatShell subtitle={pending ? "typing…" : "online"} bodyClassName="min-h-[18rem] max-h-[60vh] overflow-y-auto">
+          <ChatShell subtitle={pending && stage === "read" ? "typing…" : "online"} bodyClassName="min-h-[18rem] max-h-[60vh] overflow-y-auto">
             {isLoading ? (
               <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
             ) : (messages ?? []).length === 0 && !pending ? (
@@ -236,7 +244,7 @@ export default function Coach() {
                   const act = m.role === "assistant" ? parseCoachAction(m.content) : null;
                   const isLast = idx === all.length - 1;
                   return (
-                    <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)} ticks={m.role === "user" && !(all[idx + 1]?.role === "assistant" && all[idx + 1].content !== AWAY_TEXT) ? 1 : 2}>
+                    <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)} ticks={m.role === "user" ? (pending && idx === all.length - 1 ? stage : all[idx + 1]?.role === "assistant" && all[idx + 1].content !== AWAY_TEXT ? "read" : "sent") : "read"}>
                       {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <CoachText text={act!.text} />}
                       {act?.mode && isLast && (
                         <button
@@ -250,11 +258,11 @@ export default function Coach() {
                   );
                 })}
                 {pending && (messages ?? []).every((m) => m.content !== pending || m.role !== "user") && (
-                  <Bubble side="out" time={chatTime(Date.now())} ticks={1}>
+                  <Bubble side="out" time={chatTime(Date.now())} ticks={stage}>
                     <p className="whitespace-pre-wrap">{pending}</p>
                   </Bubble>
                 )}
-                {pending && <TypingBubble />}
+                {pending && stage === "read" && <TypingBubble />}
               </>
             )}
             <div ref={bottom} />

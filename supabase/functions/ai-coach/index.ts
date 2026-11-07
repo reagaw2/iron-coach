@@ -98,6 +98,7 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const mode = body.mode as string;
+    if (mode === "ping") return json({ ok: true });
     if (!["chat", "review", "weekly"].includes(mode)) return json({ error: "BAD_REQUEST", message: "Unknown mode." }, 400);
     const message = typeof body.message === "string" ? body.message.slice(0, 2000) : "";
     const reviewText = typeof body.text === "string" ? body.text.slice(0, 12000) : "";

@@ -36,12 +36,12 @@ interface BubbleProps {
   side: "in" | "out";
   time?: string;
   tone?: "default" | "warn";
-  /** Outgoing messages: 1 = sent, 2 = delivered and read. */
-  ticks?: 1 | 2;
+  /** Outgoing messages: one grey tick (sent), two grey (delivered), two blue (read). */
+  ticks?: "sent" | "delivered" | "read";
   children: ReactNode;
 }
 
-export function Bubble({ side, time, tone = "default", ticks = 2, children }: BubbleProps) {
+export function Bubble({ side, time, tone = "default", ticks = "read", children }: BubbleProps) {
   const out = side === "out";
   return (
     <div className={cn("flex", out ? "justify-end" : "justify-start")}>
@@ -57,7 +57,7 @@ export function Bubble({ side, time, tone = "default", ticks = 2, children }: Bu
         {time && (
           <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[10px] text-[#8696a0]">
             {time}
-            {out && (ticks === 2 ? <CheckCheck className="h-3 w-3 text-[#53bdeb]" /> : <Check className="h-3 w-3 text-[#8696a0]" />)}
+            {out && (ticks === "sent" ? <Check className="h-3 w-3 text-[#8696a0]" /> : <CheckCheck className={cn("h-3 w-3 transition-colors duration-500", ticks === "read" ? "text-[#53bdeb]" : "text-[#8696a0]")} />)}
           </span>
         )}
       </div>
