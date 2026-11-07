@@ -64,9 +64,7 @@ export function planCheckIn(c: CheckInContext): CheckIn | null {
     const daysAgo = Math.round((today.getTime() - missed.getTime()) / 864e5);
     if (daysAgo >= 1 && daysAgo <= 14) {
       const when = weekday(missed);
-      const offer = session
-        ? `No stress. We can do ${session} today, or shift your week around. Whatever works for you.`
-        : "No stress. We can find a day to catch up, or shift your week around.";
+      const offer = session ? `No stress, ${session} is lined up for when you're ready.` : "No stress, I've moved it to your next free day.";
       return {
         kind: "missed",
         key: c.recentMissDate,
@@ -83,13 +81,13 @@ export function planCheckIn(c: CheckInContext): CheckIn | null {
       return {
         kind: "morning",
         key: date,
-        lines: [hello, young ? `${what} is on today 💪 you feeling ready? What time you hitting the gym?` : `${what} is on today. Feeling ready? What time are you planning to go to the gym?`],
+        lines: [hello, young ? `${what} is on today 💪` : `${what} is on today. Your session's ready when you are.`],
       };
     if (hour >= 12 && hour < 20)
       return {
         kind: "afternoon",
         key: date,
-        lines: [hello, young ? `still on for ${what} today? what time you heading in?` : `Are you still planning on ${what} today? What time are you heading in?`],
+        lines: [hello, young ? `${what} still hasn't happened today. Squeeze it in if you can 💪` : `${what} is still waiting today. Fit it in if you can.`],
       };
   }
   return null;
