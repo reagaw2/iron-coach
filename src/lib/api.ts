@@ -63,14 +63,25 @@ export function useWorkouts(days = 120) {
   return useQuery({
     queryKey: ["workouts", user?.id, days],
     enabled: !!user,
-    queryFn: async () =>
-      unwrap(
+    queryFn: async () => {
+      const rows = unwrap(
         await supabase
           .from("workouts")
           .select("*")
           .gte("scheduled_date", ago(days))
           .order("scheduled_date", { ascending: false })
-      ) as Workout[],
+      ) as Workout[];
+      // A session opened on an earlier day with nothing logged was never really started: discard it.
+      const today = new Date().toLocaleDateString("en-CA");
+      const stale = rows.filter((w) => w.status === "in_progress" && w.scheduled_date < today);
+      if (!stale.length) return rows;
+      const ids = stale.map((w) => w.id);
+      const { data: used } = await supabase.from("workout_sets").select("workout_id").in("workout_id", ids);
+      const withSets = new Set((used ?? []).map((s) => s.workout_id as string));
+      const empty = ids.filter((id) => !withSets.has(id));
+      if (empty.length) await supabase.from("workouts").delete().in("id", empty);
+      return rows.filter((w) => !empty.includes(w.id));
+    },
   });
 }
 

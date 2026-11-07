@@ -28,6 +28,8 @@ const QUICK = [
   "What should I eat today?",
 ];
 
+const AWAY_TEXT = "Hi, I am currently away. I will respond to you as soon as I get back.";
+
 const TRIGGER = "flex-1 rounded-full px-4 py-2 font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground";
 
 async function callCoach(body: Record<string, unknown>): Promise<string> {
@@ -108,9 +110,11 @@ export default function Coach() {
     setError(null);
     setPending(content);
     setInput("");
+    let saved = false;
     try {
       const { error: e1 } = await supabase.from("coach_messages").insert({ user_id: user.id, role: "user", content });
       if (e1) throw new Error(e1.message);
+      saved = true;
       await qc.invalidateQueries({ queryKey: ["coach_messages"] });
       const reply = await callCoach({ mode, message: content });
       const { error: e2 } = await supabase.from("coach_messages").insert({ user_id: user.id, role: "assistant", content: reply });
@@ -118,6 +122,12 @@ export default function Coach() {
       await qc.invalidateQueries({ queryKey: ["coach_messages"] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
+      // Coach unreachable: leave the message on one tick and auto-reply once.
+      const lastCoach = [...(messages ?? [])].reverse().find((m) => m.role === "assistant");
+      if (saved && lastCoach?.content !== AWAY_TEXT) {
+        await supabase.from("coach_messages").insert({ user_id: user.id, role: "assistant", content: AWAY_TEXT });
+      }
+      await qc.invalidateQueries({ queryKey: ["coach_messages"] });
     } finally {
       setPending(null);
     }
@@ -226,7 +236,7 @@ export default function Coach() {
                   const act = m.role === "assistant" ? parseCoachAction(m.content) : null;
                   const isLast = idx === all.length - 1;
                   return (
-                    <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)}>
+                    <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)} ticks={m.role === "user" && !(all[idx + 1]?.role === "assistant" && all[idx + 1].content !== AWAY_TEXT) ? 1 : 2}>
                       {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <CoachText text={act!.text} />}
                       {act?.mode && isLast && (
                         <button
@@ -240,7 +250,7 @@ export default function Coach() {
                   );
                 })}
                 {pending && (messages ?? []).every((m) => m.content !== pending || m.role !== "user") && (
-                  <Bubble side="out" time={chatTime(Date.now())}>
+                  <Bubble side="out" time={chatTime(Date.now())} ticks={1}>
                     <p className="whitespace-pre-wrap">{pending}</p>
                   </Bubble>
                 )}

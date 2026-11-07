@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CheckCheck, Zap } from "lucide-react";
+import { Check, CheckCheck, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Messaging-app look (dark theme) shared by the Home "Coach says" card and the AI Coach chat. */
@@ -36,10 +36,12 @@ interface BubbleProps {
   side: "in" | "out";
   time?: string;
   tone?: "default" | "warn";
+  /** Outgoing messages: 1 = sent, 2 = delivered and read. */
+  ticks?: 1 | 2;
   children: ReactNode;
 }
 
-export function Bubble({ side, time, tone = "default", children }: BubbleProps) {
+export function Bubble({ side, time, tone = "default", ticks = 2, children }: BubbleProps) {
   const out = side === "out";
   return (
     <div className={cn("flex", out ? "justify-end" : "justify-start")}>
@@ -55,7 +57,7 @@ export function Bubble({ side, time, tone = "default", children }: BubbleProps) 
         {time && (
           <span className="absolute bottom-1 right-2 flex items-center gap-0.5 text-[10px] text-[#8696a0]">
             {time}
-            {out && <CheckCheck className="h-3 w-3 text-[#53bdeb]" />}
+            {out && (ticks === 2 ? <CheckCheck className="h-3 w-3 text-[#53bdeb]" /> : <Check className="h-3 w-3 text-[#8696a0]" />)}
           </span>
         )}
       </div>
