@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { BookOpen, Camera, ChevronDown, Loader2, Minus, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { BookOpen, Camera, CheckCircle2, ChevronDown, History, Loader2, Minus, Pencil, Play, Plus, Settings2, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { generateAndSaveProgram, useExercises, useProgram, useSets, useWorkouts } from "@/lib/api";
-import { SPLITS, cap, hasEquipment } from "@/lib/engine";
+import { SPLITS, cap, hasEquipment, todayStr } from "@/lib/engine";
 import { nextDayIndex, startWorkout } from "@/lib/schedule";
 import type { ProgramDay } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -27,9 +27,21 @@ export default function Train() {
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<ProgramDay | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showProgramme, setShowProgramme] = useState(false);
 
   const nextIdx = program && workouts ? nextDayIndex(program, workouts) : 0;
   const inProgress = workouts?.find((w) => w.status === "in_progress");
+  const today = todayStr();
+  const schedule = profile?.schedule_days ?? [];
+  const scheduledToday = schedule.includes(new Date().getDay());
+  const doneToday = (workouts ?? []).some((w) => w.status === "completed" && w.scheduled_date === today);
+  const upNext = program?.program_days[nextIdx] ?? null;
+  // Days until the next scheduled training day (1 = tomorrow). Null when no schedule is set.
+  const daysUntilNext = (() => {
+    for (let i = 1; i <= 7; i++) if (schedule.includes(new Date(Date.now() + i * 864e5).getDay())) return i;
+    return null;
+  })();
 
   const setCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -129,7 +141,67 @@ export default function Train() {
         </div>
       )}
 
-      {!program ? (
+      {program && upNext && !doneToday && (
+        <section className="space-y-4 rounded-3xl border border-primary/40 bg-card p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-widest text-primary">{inProgress ? "In progress" : scheduledToday ? "Today's workout" : "Next session"}</div>
+              <h2 className="text-4xl font-extrabold uppercase leading-none">{upNext.name}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {upNext.focus} · {upNext.program_exercises.length} exercises · {upNext.program_exercises.reduce((a, p) => a + p.sets, 0)} sets
+              </p>
+            </div>
+          </div>
+          {!scheduledToday && <p className="text-sm text-muted-foreground">Today isn't a scheduled training day. You can still train if you're fresh, but recovery matters too.</p>}
+          {!profile?.assessment_done && (
+            <p className="rounded-2xl bg-ember/15 p-3 text-sm text-foreground">
+              <span className="font-bold text-ember">Assessment phase:</span> find a weight for each exercise that lands in the rep range with about 2-3 reps in reserve. Those sets become your baseline.
+            </p>
+          )}
+          <ul className="divide-y divide-border">
+            {upNext.program_exercises.map((pe) => (
+              <li key={pe.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div>
+                  <div className="font-medium">{pe.exercises.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {cap(pe.exercises.primary_muscle)} · {pe.rep_low}-{pe.rep_high} reps · RIR {pe.rir}
+                  </div>
+                </div>
+                <span className="font-display text-xl font-bold text-primary">{pe.sets} sets</span>
+              </li>
+            ))}
+          </ul>
+          <Button
+            className="h-14 w-full rounded-2xl text-lg font-bold"
+            disabled={busy === upNext.id || upNext.program_exercises.length === 0}
+            onClick={() => (inProgress ? navigate(`/workout/${inProgress.id}`) : start(upNext))}
+          >
+            {busy === upNext.id ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Play className="mr-2 h-5 w-5" />}
+            {inProgress ? "Resume workout" : "Start workout"}
+          </Button>
+        </section>
+      )}
+
+      {program && doneToday && (
+        <section className="space-y-3 rounded-3xl border border-primary/40 bg-card p-5">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 className="h-9 w-9 shrink-0 text-primary" />
+            <h2 className="text-3xl font-extrabold uppercase leading-none">You are done with today's workout</h2>
+          </div>
+          {upNext && (
+            <div className="rounded-2xl bg-secondary p-4 text-sm">
+              <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground">What to expect next</div>
+              <p className="mt-1">
+                {daysUntilNext === 1 || daysUntilNext === null ? "Tomorrow: " : `Tomorrow is a rest day. Next up on ${format(new Date(Date.now() + (daysUntilNext ?? 1) * 864e5), "EEEE")}: `}
+                <span className="font-bold">{upNext.name}</span> ({upNext.focus}), {upNext.program_exercises.length} exercises and {upNext.program_exercises.reduce((a, p) => a + p.sets, 0)} sets.
+              </p>
+              <p className="mt-1 text-muted-foreground">Eat well, drink water and get a good night's sleep.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!program && (
         <div className="space-y-4 rounded-3xl border bg-card p-6 text-center">
           <p className="text-muted-foreground">No active programme yet.</p>
           <Button className="h-12 rounded-xl font-bold" disabled={busy === "gen"} onClick={() => regenerate()}>
@@ -137,7 +209,20 @@ export default function Train() {
             Generate my programme
           </Button>
         </div>
-      ) : (
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <Button variant={showHistory ? "default" : "secondary"} className="h-12 rounded-2xl font-bold" onClick={() => setShowHistory(!showHistory)}>
+          <History className="mr-2 h-4 w-4" /> {showHistory ? "Hide history" : "History"}
+        </Button>
+        {program && (
+          <Button variant={showProgramme ? "default" : "secondary"} className="h-12 rounded-2xl font-bold" onClick={() => setShowProgramme(!showProgramme)}>
+            <Settings2 className="mr-2 h-4 w-4" /> {showProgramme ? "Hide programme" : "Programme"}
+          </Button>
+        )}
+      </div>
+
+      {program && showProgramme && (
         <>
           <section className="space-y-3 rounded-3xl border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -234,8 +319,9 @@ export default function Train() {
         </>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-3xl font-bold uppercase">History</h2>
+      {showHistory && (
+        <section className="space-y-3">
+          <h2 className="text-3xl font-bold uppercase">History</h2>
         {(workouts ?? []).filter((w) => w.status === "completed").length === 0 ? (
           <p className="rounded-2xl border p-5 text-sm text-muted-foreground">No completed workouts yet. Your first session starts the record.</p>
         ) : (
@@ -256,7 +342,8 @@ export default function Train() {
               ))}
           </ul>
         )}
-      </section>
+        </section>
+      )}
 
       <Dialog open={!!adding} onOpenChange={(o) => !o && setAdding(null)}>
         <DialogContent className="max-h-[80vh] overflow-y-auto rounded-3xl">
