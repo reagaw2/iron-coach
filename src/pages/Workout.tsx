@@ -276,9 +276,12 @@ export default function Workout() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 px-4 pb-40 pt-4">
       <div className="flex items-center justify-between gap-3">
-        <Link to="/train" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary">
-          <ArrowLeft className="h-4 w-4" /> Train
-        </Link>
+        <button
+          onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/train"))}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back
+        </button>
         <span className="text-xs uppercase tracking-widest text-muted-foreground">{format(parseISO(workout.scheduled_date), "EEE d MMM")}</span>
       </div>
       <div>
