@@ -19,7 +19,7 @@ export default function AccountabilityTab() {
   const { data: workouts } = useWorkouts(60);
   const { data: missed } = useMissed();
   const weekStart = format(weekStartDate(), "yyyy-MM-dd");
-  const planned = profile?.schedule_days?.length || profile?.days_per_week || 4;
+  const planned = profile?.days_per_week || 4;
   const [target, setTarget] = useState(planned);
 
   const commit = useQuery({
@@ -98,7 +98,7 @@ export default function AccountabilityTab() {
       <section className="space-y-3 rounded-3xl border bg-card p-5">
         <h3 className="text-2xl font-bold uppercase">Missed sessions (30 days)</h3>
         {pattern.total === 0 ? (
-          <p className="text-sm text-muted-foreground">No missed sessions logged. Missed training days are detected automatically and you'll be asked for a reason.</p>
+          <p className="text-sm text-muted-foreground">No missed sessions logged. When a session slips, you'll be asked why and it moves to the next good day.</p>
         ) : (
           <>
             <ul className="space-y-1.5">

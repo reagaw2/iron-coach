@@ -5,7 +5,8 @@ import { format, parseISO } from "date-fns";
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Flame, Info, Loader2, Moon, Play, Scale, Beef } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDailyLogs, useExercises, useFoodLogs, useMeasurements, useMissed, useProgram, useSets, useWorkouts } from "@/lib/api";
-import { buildInsights, e1rm, groupSessions, nutritionTargets, readiness, readinessLabel, todayStr, unloggedMisses, weekStartDate } from "@/lib/engine";
+import { buildInsights, e1rm, groupSessions, nutritionTargets, readiness, readinessLabel, todayStr, weekStartDate } from "@/lib/engine";
+import { planFor } from "@/lib/flex";
 import { nextDayIndex, startWorkout } from "@/lib/schedule";
 import { fmtWeight } from "@/lib/units";
 import { Button } from "@/components/ui/button";
@@ -42,9 +43,9 @@ export default function Index() {
   const [dismissed, setDismissed] = useState(false);
 
   const today = todayStr();
-  const schedule = profile?.schedule_days ?? [];
-  const scheduledToday = schedule.includes(new Date().getDay());
-  const doneToday = (workouts ?? []).some((w) => w.status === "completed" && w.scheduled_date === today);
+  const plan = planFor(new Date(), workouts ?? [], missed ?? [], profile?.days_per_week);
+  const scheduledToday = plan.status === "due";
+  const doneToday = plan.status === "done";
   const inProgress = (workouts ?? []).find((w) => w.status === "in_progress");
   const target = profile ? nutritionTargets(profile) : null;
 
@@ -54,7 +55,7 @@ export default function Index() {
 
   const weekStart = format(weekStartDate(), "yyyy-MM-dd");
   const weekDone = (workouts ?? []).filter((w) => w.status === "completed" && w.scheduled_date >= weekStart).length;
-  const weekTarget = schedule.length || profile?.days_per_week || 4;
+  const weekTarget = plan.target;
 
   const todayProtein = (food ?? []).filter((f) => f.logged_on === today).reduce((a, f) => a + f.protein, 0);
   const todayLog = (logs ?? []).find((l) => l.log_date === today);
@@ -81,10 +82,7 @@ export default function Index() {
     [profile, exercises, sets, workouts, missed, food, todayLog]
   );
 
-  const misses = useMemo(
-    () => (program && workouts && missed ? unloggedMisses(schedule, workouts, missed, program.created_at.slice(0, 10)) : []),
-    [program, schedule, workouts, missed]
-  );
+  const misses = plan.unexplainedMissDate && !doneToday && !inProgress ? [plan.unexplainedMissDate] : [];
 
 
   useEffect(() => {
@@ -116,7 +114,7 @@ export default function Index() {
         <p className="text-sm uppercase tracking-widest text-muted-foreground">{format(new Date(), "EEEE d MMMM")}</p>
         <h1 className="text-5xl font-extrabold uppercase leading-none">
           {profile?.display_name ? `${profile.display_name.split(" ")[0]}, ` : ""}
-          <span className="text-primary">{doneToday ? "well done" : scheduledToday ? "train today" : "rest & fuel"}</span>
+          <span className="text-primary">{doneToday ? "well done" : scheduledToday ? "train today" : plan.status === "postponed" ? "tomorrow then" : "rest & fuel"}</span>
         </h1>
       </div>
 
@@ -134,7 +132,7 @@ export default function Index() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-bold uppercase tracking-widest text-primary">
-                  {inProgress ? "In progress" : doneToday ? "Done today" : scheduledToday ? "Today's workout" : "Next session"}
+                  {inProgress ? "In progress" : doneToday ? "Done today" : scheduledToday ? "Today's workout" : plan.status === "postponed" ? "Moved to tomorrow" : "Rest day · next session"}
                 </div>
                 <h2 className="text-5xl font-extrabold uppercase leading-none">{nextDay.name}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -151,7 +149,7 @@ export default function Index() {
               ))}
             </ul>
             {!scheduledToday && !doneToday && (
-              <p className="text-sm text-muted-foreground">Today isn't a scheduled training day. Recover well. You can still train if you're fresh, but don't add days just to feel busy.</p>
+              <p className="text-sm text-muted-foreground">Rest day. Your week adjusts to what you actually do, so recover well. You can still train if you're fresh, but don't add days just to feel busy.</p>
             )}
             <Button className="h-14 w-full rounded-2xl text-lg font-bold" disabled={busy} onClick={start}>
               {busy ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Play className="mr-2 h-5 w-5" />}

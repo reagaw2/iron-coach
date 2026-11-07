@@ -25,7 +25,7 @@ export interface CheckInContext {
   name: string | null | undefined;
   age: number | null | undefined;
   now: Date;
-  /** Today is one of the student's scheduled training weekdays. */
+  /** A session is due today (the schedule is flexible, so this comes from recent training, not weekdays). */
   scheduledToday: boolean;
   doneToday: boolean;
   inProgress: boolean;
@@ -62,7 +62,7 @@ export function planCheckIn(c: CheckInContext): CheckIn | null {
     const missed = new Date(yy, mm - 1, dd);
     const today = new Date(c.now.getFullYear(), c.now.getMonth(), c.now.getDate());
     const daysAgo = Math.round((today.getTime() - missed.getTime()) / 864e5);
-    if (daysAgo >= 1 && daysAgo <= 3) {
+    if (daysAgo >= 1 && daysAgo <= 14) {
       const when = weekday(missed);
       const offer = session
         ? `No stress. We can do ${session} today, or shift your week around. Whatever works for you.`

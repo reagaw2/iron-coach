@@ -21,7 +21,7 @@ export const MISS_REASONS = [
   { id: "other", label: "Other", genuine: true },
 ];
 
-export default function MissedDialog({ dates, onClose }: { dates: string[]; onClose: () => void }) {
+export default function MissedDialog({ dates, onClose, title, description }: { dates: string[]; onClose: () => void; title?: string; description?: string }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [category, setCategory] = useState<string | null>(null);
@@ -45,9 +45,9 @@ export default function MissedDialog({ dates, onClose }: { dates: string[]; onCl
     <Dialog open={dates.length > 0} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="rounded-3xl">
         <DialogHeader>
-          <DialogTitle className="text-3xl font-extrabold uppercase">You missed a session</DialogTitle>
+          <DialogTitle className="text-3xl font-extrabold uppercase">{title ?? "Your session slipped"}</DialogTitle>
           <DialogDescription>
-            {date && format(parseISO(date), "EEEE d MMMM")} was a training day with no workout logged. Be honest, since the pattern matters more than the single miss.
+            {description ?? `Your session was due around ${date ? format(parseISO(date), "EEEE d MMMM") : "recently"} and didn't happen. No judgement. Tell me why and I'll move it to the next good day. Be honest, since the pattern matters more than the single miss.`}
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2">

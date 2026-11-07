@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCoachMessages, useMissed, useProgram, useWorkouts } from "@/lib/api";
-import { todayStr, unloggedMisses } from "@/lib/engine";
+import { todayStr } from "@/lib/engine";
+import { planFor } from "@/lib/flex";
 import { nextDayIndex } from "@/lib/schedule";
 import { supabase } from "@/integrations/supabase/client";
 import { planCheckIn } from "@/lib/coachVoice";
@@ -74,19 +75,18 @@ export function useCoachInbox() {
     if (!uid || !messages || !workouts || !missed || !profile || program === undefined || seen === null || running.current) return;
     const now = new Date();
     const today = todayStr();
-    const schedule = profile.schedule_days ?? [];
-    const misses = program ? unloggedMisses(schedule, workouts, missed, program.created_at.slice(0, 10)) : [];
+    const flex = planFor(now, workouts, missed, profile.days_per_week);
     const nextSession = program && program.program_days.length ? (program.program_days[nextDayIndex(program, workouts)]?.name ?? null) : null;
 
     const plan = planCheckIn({
       name: profile.display_name,
       age: profile.age,
       now,
-      scheduledToday: schedule.includes(now.getDay()),
+      scheduledToday: flex.status === "due",
       doneToday: workouts.some((w) => w.status === "completed" && w.scheduled_date === today),
       inProgress: workouts.some((w) => w.status === "in_progress"),
       nextSession,
-      recentMissDate: misses[0] ?? null,
+      recentMissDate: flex.unexplainedMissDate,
     });
     if (!plan) return;
 

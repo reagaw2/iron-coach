@@ -228,7 +228,7 @@ export function ScheduleSection({ value, onChange }: SectionProps) {
         </Select>
       </div>
       <div className="space-y-2">
-        <Label>Which days?</Label>
+        <Label>Days you usually prefer (optional)</Label>
         <div className="flex flex-wrap gap-2">
           {DAYS.map((d) => (
             <Chip key={d.v} active={(value.schedule_days ?? []).includes(d.v)} onClick={() => onChange({ schedule_days: toggle(value.schedule_days, d.v) })}>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { AlertTriangle, ChevronDown, Info, Loader2, Send, Upload, Zap } from "lucide-react";
@@ -16,6 +16,7 @@ import CoachText from "@/components/coach/CoachText";
 import { Bubble, ChatShell, TypingBubble, chatTime } from "@/components/coach/ChatUI";
 import { showError } from "@/utils/toast";
 import { markCoachSeen } from "@/hooks/useCoachInbox";
+import { parseCoachAction } from "@/lib/coachActions";
 
 const QUICK = [
   "What should I train today?",
@@ -52,6 +53,7 @@ async function callCoach(body: Record<string, unknown>): Promise<string> {
 export default function Coach() {
   const { user, profile } = useAuth();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { data: messages, isLoading } = useCoachMessages();
   const { data: exercises } = useExercises();
@@ -220,11 +222,23 @@ export default function Coach() {
               </div>
             ) : (
               <>
-                {(messages ?? []).map((m) => (
-                  <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)}>
-                    {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <CoachText text={m.content} />}
-                  </Bubble>
-                ))}
+                {(messages ?? []).map((m, idx, all) => {
+                  const act = m.role === "assistant" ? parseCoachAction(m.content) : null;
+                  const isLast = idx === all.length - 1;
+                  return (
+                    <Bubble key={m.id} side={m.role === "user" ? "out" : "in"} time={chatTime(m.created_at)}>
+                      {m.role === "user" ? <p className="whitespace-pre-wrap">{m.content}</p> : <CoachText text={act!.text} />}
+                      {act?.mode && isLast && (
+                        <button
+                          onClick={() => navigate(`/train?adjust=${act.mode}`)}
+                          className="mt-2 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground"
+                        >
+                          Show me the adjusted session
+                        </button>
+                      )}
+                    </Bubble>
+                  );
+                })}
                 {pending && (messages ?? []).every((m) => m.content !== pending || m.role !== "user") && (
                   <Bubble side="out" time={chatTime(Date.now())}>
                     <p className="whitespace-pre-wrap">{pending}</p>

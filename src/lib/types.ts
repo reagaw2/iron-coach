@@ -88,6 +88,8 @@ export interface Workout {
   completed_at: string | null;
   notes: string | null;
   is_assessment: boolean | null;
+  plan_override: import("./adapt").PlanItem[] | null;
+  adjustment: string | null;
 }
 
 export interface SetRow {

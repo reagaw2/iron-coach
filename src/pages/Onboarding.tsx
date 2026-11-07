@@ -46,7 +46,6 @@ export default function Onboarding() {
     }
     if (step === 1 && !draft.experience) return "Select your training experience.";
     if (step === 2) {
-      if ((draft.schedule_days ?? []).length === 0) return "Pick at least one training day.";
       if (!draft.activity_level) return "Select your daily activity level.";
     }
     if (step === 3 && (draft.equipment ?? []).length === 0) return "Select at least one piece of equipment, or accept bodyweight-only training.";
@@ -60,9 +59,7 @@ export default function Onboarding() {
     if (!user) return;
     setBusy(true);
     try {
-      const sched = draft.schedule_days ?? [];
       const row = { ...draft, id: user.id, days_per_week: Math.max(draft.days_per_week ?? 4, 2), onboarded: true, updated_at: new Date().toISOString() };
-      if (sched.length !== row.days_per_week) row.days_per_week = sched.length >= 2 ? sched.length : row.days_per_week;
       const { error } = await supabase.from("profiles").upsert(row);
       if (error) throw error;
       const { data: ex, error: exErr } = await supabase.from("exercises").select("*");

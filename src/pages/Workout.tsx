@@ -120,7 +120,12 @@ export default function Workout() {
     emitVoice({ type: "rest_started", key: `rest_started:${end}`, seconds });
   };
 
-  const pes = dayq.data?.program_exercises ?? [];
+  const pes: ProgramExercise[] = workout?.plan_override
+    ? workout.plan_override.flatMap((it) => {
+        const exercises = allEx?.find((e) => e.id === it.exercise_id);
+        return exercises ? [{ ...it, program_day_id: workout.program_day_id ?? "", exercises }] : [];
+      })
+    : dayq.data?.program_exercises ?? [];
   const resolved = (peId: string, def: Exercise) => (subs[peId] ? allEx?.find((e) => e.id === subs[peId]) ?? def : def);
   const mySets = setsq.data ?? [];
 
@@ -184,7 +189,7 @@ export default function Workout() {
       }
       const volume = mySets.reduce((a, s) => a + s.weight_kg * s.reps, 0);
       const prevW = (workouts ?? [])
-        .filter((w) => w.id !== workout.id && w.status === "completed" && w.program_day_id === workout.program_day_id)
+        .filter((w) => w.id !== workout.id && w.status === "completed" && !w.adjustment && !workout.adjustment && w.program_day_id === workout.program_day_id)
         .sort((a, b) => b.scheduled_date.localeCompare(a.scheduled_date))[0];
       const prevVolume = prevW
         ? (hist ?? []).filter((s) => s.workout_id === prevW.id).reduce((a, s) => a + s.weight_kg * s.reps, 0)
@@ -277,6 +282,11 @@ export default function Workout() {
       </div>
       <div>
         <h1 className="text-5xl font-extrabold uppercase leading-none">{workout.name}</h1>
+        {workout.adjustment && (
+          <p className="mt-2 rounded-2xl bg-secondary p-3 text-sm">
+            <span className="font-bold text-primary">{workout.adjustment} session:</span> adjusted to fit your day. It still counts.
+          </p>
+        )}
         {workout.is_assessment && !readOnly && (
           <p className="mt-2 rounded-2xl bg-ember/15 p-3 text-sm">
             <span className="font-bold text-ember">Baseline session:</span> choose weights that land in the rep range with 2-3 reps in reserve. Don't ego-lift. This is the data I'll build on.
