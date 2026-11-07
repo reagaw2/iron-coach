@@ -31,17 +31,29 @@ export default function Train() {
   const { data: daily } = useDailyLogs(14);
   const { data: food } = useFoodLogs(14);
   const [busy, setBusy] = useState<string | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
   const [adjust, setAdjust] = useState<{ mode: AdaptMode | null } | null>(null);
   const [cantTrain, setCantTrain] = useState(false);
   const [params, setParams] = useSearchParams();
+  // Kept in the URL so coming back from a past workout reopens the list.
+  const showHistory = params.get("history") === "1";
+  const setShowHistory = (open: boolean) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      if (open) n.set("history", "1");
+      else n.delete("history");
+      return n;
+    }, { replace: true });
 
   // The coach can suggest an adjustment in chat; it only opens the preview here, nothing changes until confirmed.
   useEffect(() => {
     const m = params.get("adjust");
     if (!m) return;
     if (["express", "light", "injury", "travel", "reentry"].includes(m)) setAdjust({ mode: m as AdaptMode });
-    setParams({}, { replace: true });
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      n.delete("adjust");
+      return n;
+    }, { replace: true });
   }, [params, setParams]);
 
   const inProgress = workouts?.find((w) => w.status === "in_progress");
