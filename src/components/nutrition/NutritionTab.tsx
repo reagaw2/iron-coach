@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, Droplets, Plus, Search, Trash2 } from "lucide-react";
+import { Camera, Droplets, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { useDailyLogs, useFoodLogs, useFoods } from "@/lib/api";
+import { useCustomFoods, useDailyLogs, useFoodLogs, useFoods, type CustomFood } from "@/lib/api";
 import { cap, nutritionTargets, todayStr } from "@/lib/engine";
 import type { FoodItem } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ export default function NutritionTab() {
   const date = todayStr();
   const { data: logs } = useFoodLogs(14);
   const { data: foods } = useFoods();
+  const { data: myFoods } = useCustomFoods();
   const { data: daily } = useDailyLogs(14);
   const [open, setOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -71,12 +72,38 @@ export default function NutritionTab() {
     refresh();
   };
 
+  const refreshMine = () => qc.invalidateQueries({ queryKey: ["custom_foods"] });
+
+  // Saves the food to "My foods" (updating it if the name already exists), then logs it.
   const addCustom = async () => {
     const n = (v: string) => Number(v) || 0;
-    if (!custom.name.trim()) return showError("Give the food a name.");
-    await add({ name: custom.name.trim(), calories: n(custom.calories), protein: n(custom.protein), carbs: n(custom.carbs), fat: n(custom.fat) }, 1);
+    const name = custom.name.trim();
+    if (!user || !name) return showError("Give the food a name.");
+    const macros = { calories: n(custom.calories), protein: n(custom.protein), carbs: n(custom.carbs), fat: n(custom.fat) };
+    const existing = (myFoods ?? []).find((f) => f.name.toLowerCase() === name.toLowerCase());
+    const { error } = existing
+      ? await supabase.from("custom_foods").update({ name, ...macros, last_used_at: new Date().toISOString() }).eq("id", existing.id)
+      : await supabase.from("custom_foods").insert({ user_id: user.id, name, ...macros });
+    if (error) return showError(error.message);
+    refreshMine();
+    await add({ name, ...macros }, Number(servings));
     setCustom({ name: "", calories: "", protein: "", carbs: "", fat: "" });
     setOpen(false);
+  };
+
+  const logMine = async (f: CustomFood) => {
+    await add(f, Number(servings));
+    await supabase.from("custom_foods").update({ last_used_at: new Date().toISOString() }).eq("id", f.id);
+    refreshMine();
+  };
+
+  const editMine = (f: CustomFood) =>
+    setCustom({ name: f.name, calories: String(f.calories), protein: String(f.protein), carbs: String(f.carbs), fat: String(f.fat) });
+
+  const delMine = async (id: string) => {
+    const { error } = await supabase.from("custom_foods").delete().eq("id", id);
+    if (error) return showError(error.message);
+    refreshMine();
   };
 
   const del = async (id: string) => {
@@ -96,6 +123,8 @@ export default function NutritionTab() {
     () => (foods ?? []).filter((f) => f.name.toLowerCase().includes(q.toLowerCase()) && (!region || f.region === region)),
     [foods, q, region]
   );
+
+  const mineFiltered = (myFoods ?? []).filter((f) => f.name.toLowerCase().includes(q.toLowerCase()));
 
   const remainingProtein = t ? Math.max(0, t.protein - sum("protein")) : 0;
   const suggestions = useMemo<FoodItem[]>(
@@ -241,6 +270,29 @@ export default function NutritionTab() {
               <Chip key={r} active={region === r} onClick={() => setRegion(region === r ? null : r)}>{r}</Chip>
             ))}
           </div>
+          {mineFiltered.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold uppercase tracking-widest text-primary">My foods</div>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto">
+                {mineFiltered.map((f) => (
+                  <div key={f.id} className="flex items-center gap-1 rounded-xl border border-primary/40 pr-2 hover:border-primary">
+                    <button onClick={() => logMine(f)} className="flex flex-1 items-center justify-between p-3 text-left">
+                      <div className="text-sm font-medium">{f.name}</div>
+                      <div className="text-right text-xs text-muted-foreground">
+                        <div className="font-bold text-foreground">{f.calories} kcal</div>P {f.protein} · C {f.carbs} · F {f.fat}
+                      </div>
+                    </button>
+                    <button onClick={() => editMine(f)} className="p-1.5 text-muted-foreground hover:text-primary" aria-label={`Edit ${f.name}`}>
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button onClick={() => delMine(f.id)} className="p-1.5 text-muted-foreground hover:text-destructive" aria-label={`Delete ${f.name}`}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="max-h-64 space-y-1.5 overflow-y-auto">
             {filtered.map((f) => (
               <button key={f.id} onClick={() => add(f, Number(servings))} className="flex w-full items-center justify-between rounded-xl border p-3 text-left hover:border-primary">
@@ -255,17 +307,17 @@ export default function NutritionTab() {
                 </div>
               </button>
             ))}
-            {filtered.length === 0 && <p className="p-3 text-sm text-muted-foreground">No match. Add it as a custom food below.</p>}
+            {filtered.length === 0 && mineFiltered.length === 0 && <p className="p-3 text-sm text-muted-foreground">No match. Add it as a custom food below and it'll be saved to My foods.</p>}
           </div>
           <div className="space-y-2 rounded-2xl border border-dashed p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Custom food (per serving)</div>
+            <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground">New or edited custom food (per serving)</div>
             <Input placeholder="Name" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} className="rounded-xl" maxLength={80} />
             <div className="grid grid-cols-4 gap-2">
               {(["calories", "protein", "carbs", "fat"] as const).map((k) => (
                 <Input key={k} type="number" inputMode="decimal" placeholder={k === "calories" ? "kcal" : k[0].toUpperCase()} value={custom[k]} onChange={(e) => setCustom({ ...custom, [k]: e.target.value })} className="rounded-xl px-2" aria-label={k} />
               ))}
             </div>
-            <Button variant="secondary" className="w-full rounded-xl" onClick={addCustom}>Add custom food</Button>
+            <Button variant="secondary" className="w-full rounded-xl" onClick={addCustom}>Save to My foods and log</Button>
           </div>
         </DialogContent>
       </Dialog>

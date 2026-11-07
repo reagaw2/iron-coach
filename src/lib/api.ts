@@ -42,6 +42,26 @@ export function useFoods() {
   });
 }
 
+export interface CustomFood {
+  id: string;
+  name: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  last_used_at: string;
+}
+
+export function useCustomFoods() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["custom_foods", user?.id],
+    enabled: !!user,
+    queryFn: async () =>
+      unwrap(await supabase.from("custom_foods").select("*").order("last_used_at", { ascending: false })) as CustomFood[],
+  });
+}
+
 export function useSets(days = 120) {
   const { user } = useAuth();
   return useQuery({
