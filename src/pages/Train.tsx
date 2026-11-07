@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
-import { BookOpen, Camera, CheckCircle2, ChevronDown, History, Loader2, Minus, Pencil, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { BookOpen, Camera, CheckCircle2, ChevronDown, Droplets, History, Loader2, Minus, Moon, Pencil, Play, Plus, Settings2, Trash2, Utensils } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { generateAndSaveProgram, useExercises, useProgram, useSets, useWorkouts } from "@/lib/api";
-import { SPLITS, cap, hasEquipment, todayStr } from "@/lib/engine";
+import { generateAndSaveProgram, useDailyLogs, useExercises, useFoodLogs, useProgram, useSets, useWorkouts } from "@/lib/api";
+import { SPLITS, cap, hasEquipment, nutritionTargets, todayStr } from "@/lib/engine";
+import { INTENSITY_LABEL, recoveryAdvice } from "@/lib/recovery";
 import { nextDayIndex, startWorkout } from "@/lib/schedule";
 import type { ProgramDay } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,8 @@ export default function Train() {
   const { data: exercises } = useExercises();
   const { data: workouts } = useWorkouts(120);
   const { data: sets } = useSets(120);
+  const { data: daily } = useDailyLogs(14);
+  const { data: food } = useFoodLogs(14);
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState<ProgramDay | null>(null);
@@ -37,6 +40,22 @@ export default function Train() {
   const scheduledToday = schedule.includes(new Date().getDay());
   const doneToday = (workouts ?? []).some((w) => w.status === "completed" && w.scheduled_date === today);
   const upNext = program?.program_days[nextIdx] ?? null;
+
+  // Recovery advice from today's logged sets, recorded sleep and water.
+  const advice = (() => {
+    if (!doneToday || !profile) return null;
+    const todaysIds = new Set((workouts ?? []).filter((w) => w.status === "completed" && w.scheduled_date === today).map((w) => w.id));
+    const log = (daily ?? []).find((l) => l.log_date === today);
+    const t = nutritionTargets(profile);
+    const protein = (food ?? []).filter((f) => f.logged_on === today).reduce((a, f) => a + f.protein, 0);
+    return recoveryAdvice({
+      sets: (sets ?? []).filter((x) => todaysIds.has(x.workout_id)),
+      sleepHours: log?.sleep_hours ?? null,
+      waterMl: log?.water_ml ?? 0,
+      waterTargetMl: t.water,
+      proteinLeftG: Math.max(0, t.protein - protein),
+    });
+  })();
   // Days until the next scheduled training day (1 = tomorrow). Null when no schedule is set.
   const daysUntilNext = (() => {
     for (let i = 1; i <= 7; i++) if (schedule.includes(new Date(Date.now() + i * 864e5).getDay())) return i;
@@ -195,7 +214,21 @@ export default function Train() {
                 {daysUntilNext === 1 || daysUntilNext === null ? "Tomorrow: " : `Tomorrow is a rest day. Next up on ${format(new Date(Date.now() + (daysUntilNext ?? 1) * 864e5), "EEEE")}: `}
                 <span className="font-bold">{upNext.name}</span> ({upNext.focus}), {upNext.program_exercises.length} exercises and {upNext.program_exercises.reduce((a, p) => a + p.sets, 0)} sets.
               </p>
-              <p className="mt-1 text-muted-foreground">Eat well, drink water and get a good night's sleep.</p>
+            </div>
+          )}
+          {advice && (
+            <div className="space-y-2 rounded-2xl bg-secondary p-4 text-sm">
+              <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Recovery tonight · {INTENSITY_LABEL[advice.intensity]} session</div>
+              {advice.lines.map((l) => {
+                const Icon = l.icon === "sleep" ? Moon : l.icon === "water" ? Droplets : Utensils;
+                return (
+                  <p key={l.icon} className="flex gap-2">
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span>{l.text}</span>
+                  </p>
+                );
+              })}
+              <p className="text-xs text-muted-foreground">Intensity is estimated from your logged sets (how many, and how close to failure). Sleep and water minimums are general guidelines, not medical advice.</p>
             </div>
           )}
         </section>
