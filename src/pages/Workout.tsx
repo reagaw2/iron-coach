@@ -187,12 +187,13 @@ export default function Workout() {
         await supabase.from("profiles").update({ assessment_done: true }).eq("id", user.id);
         await refreshProfile();
       }
-      const volume = mySets.reduce((a, s) => a + s.weight_kg * s.reps, 0);
+      const load = (s: SetRow) => s.weight_kg * s.reps * (exById.get(s.exercise_id)?.weight_mode === "per_hand" ? 2 : 1);
+      const volume = mySets.reduce((a, s) => a + load(s), 0);
       const prevW = (workouts ?? [])
         .filter((w) => w.id !== workout.id && w.status === "completed" && !w.adjustment && !workout.adjustment && w.program_day_id === workout.program_day_id)
         .sort((a, b) => b.scheduled_date.localeCompare(a.scheduled_date))[0];
       const prevVolume = prevW
-        ? (hist ?? []).filter((s) => s.workout_id === prevW.id).reduce((a, s) => a + s.weight_kg * s.reps, 0)
+        ? (hist ?? []).filter((s) => s.workout_id === prevW.id).reduce((a, s) => a + load(s), 0)
         : null;
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["workouts"] }),
@@ -301,7 +302,7 @@ export default function Workout() {
           {[...loggedGroups.entries()].map(([exId, ss]) => (
             <div key={exId} className="rounded-2xl border bg-card p-4">
               <div className="font-display text-2xl font-bold uppercase">{exById.get(exId)?.name}</div>
-              <div className="mt-1 text-sm text-muted-foreground">{ss.map((s) => `${kgToDisplay(s.weight_kg, units)}${wLabel(units)} × ${s.reps}${s.rir != null ? ` (RIR ${s.rir})` : ""}`).join("  ·  ")}</div>
+              <div className="mt-1 text-sm text-muted-foreground">{exById.get(exId)?.weight_mode === "per_hand" ? "Per dumbbell: " : ""}{ss.map((s) => `${kgToDisplay(s.weight_kg, units)}${wLabel(units)} × ${s.reps}${s.rir != null ? ` (RIR ${s.rir})` : ""}`).join("  ·  ")}</div>
             </div>
           ))}
           {loggedGroups.size === 0 && <p className="text-muted-foreground">No sets were logged.</p>}

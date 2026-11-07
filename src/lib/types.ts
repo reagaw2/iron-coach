@@ -43,6 +43,8 @@ export interface Exercise {
   safety: string | null;
   variations: string | null;
   substitutions: string | null;
+  /** Dumbbell exercises: 'per_hand' = one dumbbell in each hand (logged weight is per dumbbell), 'single' = one dumbbell held (or one arm at a time). */
+  weight_mode?: "total" | "per_hand" | "single";
 }
 
 export interface ProgramExercise {

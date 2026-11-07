@@ -144,7 +144,7 @@ export default function ExerciseCard(p: Props) {
               <span className="font-bold">Target: </span>
               {suggestion.action === "establish"
                 ? "find your working weight"
-                : `${kgToDisplay(suggestion.weightKg, units)} ${wLabel(units)} × ${suggestion.targetReps.join(", ")}`}
+                : `${kgToDisplay(suggestion.weightKg, units)} ${wLabel(units)}${exercise.weight_mode === "per_hand" ? " per dumbbell" : ""} × ${suggestion.targetReps.join(", ")}`}
             </div>
             <p className="text-xs text-muted-foreground">{suggestion.message}</p>
           </div>
@@ -181,7 +181,9 @@ export default function ExerciseCard(p: Props) {
               <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Set {nextNo}</div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <div className="text-xs text-muted-foreground">Weight ({wLabel(units)})</div>
+                  <div className="text-xs text-muted-foreground">
+                    {exercise.weight_mode === "per_hand" ? "Per dumbbell" : exercise.weight_mode === "single" ? "Dumbbell weight" : "Weight"} ({wLabel(units)})
+                  </div>
                   <div className="flex items-center gap-1">
                     <Button type="button" size="icon" variant="secondary" className="h-14 w-10 shrink-0 rounded-xl" onClick={() => bump(-stepW)} aria-label="Decrease weight">
                       <Minus className="h-4 w-4" />
@@ -205,6 +207,12 @@ export default function ExerciseCard(p: Props) {
                   </div>
                 </div>
               </div>
+              {exercise.weight_mode === "per_hand" && Number(weight) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Enter the weight of <span className="font-bold text-foreground">one</span> dumbbell. 2 × {weight} {wLabel(units)} = {Math.round(Number(weight) * 20) / 10} {wLabel(units)} total.
+                </p>
+              )}
+              {exercise.weight_mode === "per_hand" && !(Number(weight) > 0) && <p className="text-xs text-muted-foreground">Enter the weight of one dumbbell, not both added together.</p>}
               <div className="space-y-1">
                 <div className="text-xs text-muted-foreground">Reps in reserve (how many more could you have done?)</div>
                 <div className="grid grid-cols-5 gap-2">

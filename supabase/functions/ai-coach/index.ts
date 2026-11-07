@@ -189,7 +189,7 @@ serve(async (req) => {
         )
       : ["No active programme."];
 
-    const data = `# DATA (all values are from the user's own logs; metric stored internally, shown in ${units} units)
+    const data = `# DATA (for two-dumbbell exercises such as dumbbell press, curls, lateral raises and lunges, logged weights are PER DUMBBELL, not the combined total; all values are from the user's own logs; metric stored internally, shown in ${units} units)
 ## Profile
 ${p ? JSON.stringify({ name: p.display_name, units, age: p.age, sex: p.sex, height_cm: p.height_cm, weight_kg: p.weight_kg, target_weight_kg: p.target_weight_kg, goal: p.goal, experience: p.experience, stated_strength: p.current_strength, days_per_week: p.days_per_week, preferred_days_0sun_soft: p.schedule_days, injuries: p.injuries, equipment: p.equipment, diet: p.diet_prefs, typical_sleep_h: p.sleep_hours, activity: p.activity_level, current_programme_note: p.current_programme, priority_muscles: p.priority_muscles, baseline_assessment_done: p.assessment_done }) : "No profile."}
 ## Planned programme: ${prog ? `${prog.name} (${prog.split})` : "none"}
