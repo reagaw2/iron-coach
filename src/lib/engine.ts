@@ -438,12 +438,15 @@ export const readinessLabel = (r: number | null) =>
 export function weeklyAdherence(scheduleDays: number, workouts: Workout[], weeks = 4) {
   const out: { start: string; completed: number; target: number }[] = [];
   const thisWeek = weekStartDate();
+  // Weeks before your first completed workout aren't misses: you hadn't started yet.
+  const first = workouts.filter((w) => w.status === "completed").map((w) => w.scheduled_date).sort()[0];
   for (let i = weeks; i >= 0; i--) {
     const start = addDays(thisWeek, -7 * i);
     const s = format(start, "yyyy-MM-dd");
     const e = format(addDays(start, 6), "yyyy-MM-dd");
     const completed = workouts.filter((w) => w.status === "completed" && w.scheduled_date >= s && w.scheduled_date <= e).length;
-    out.push({ start: s, completed, target: scheduleDays });
+    const beforeStart = i > 0 && (first ? e < first : true);
+    out.push({ start: s, completed, target: beforeStart ? 0 : scheduleDays });
   }
   return out;
 }

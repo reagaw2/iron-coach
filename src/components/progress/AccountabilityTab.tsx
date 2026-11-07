@@ -63,13 +63,13 @@ export default function AccountabilityTab() {
               <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(225 22% 17%)" }} formatter={(v: number) => [`${v} sessions`, "Completed"]} />
               <Bar dataKey="completed" radius={6}>
                 {weeks.map((w, i) => (
-                  <Cell key={i} fill={w.completed >= w.target ? "#B6F23C" : "#F97316"} />
+                  <Cell key={i} fill={w.target === 0 ? "#475569" : w.completed >= w.target ? "#B6F23C" : "#F97316"} />
                 ))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <p className="text-xs text-muted-foreground">Consistency = completed vs planned sessions over the last 4 full weeks ({planned}/week planned). Lime weeks hit the plan.</p>
+        <p className="text-xs text-muted-foreground">Consistency = completed vs planned sessions over the last 4 full weeks ({planned}/week planned). Lime weeks hit the plan, orange fell short, grey weeks are before your first workout and don't count.</p>
       </section>
 
       <section className="space-y-3 rounded-3xl border bg-card p-5">
